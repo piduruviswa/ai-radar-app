@@ -9,6 +9,6 @@ news summaries only: the last 14 `days`, the `glossary` and upcoming Maven `even
 `raw.githubusercontent.com`, caches it on the phone, and works offline with the last copy.
 
 ## Run
-- Try it: `npx expo start`, then scan the QR code with Expo Go (widget and background refresh need the installed build).
-- Sample data: `EXPO_PUBLIC_USE_SAMPLE=1 npx expo start`.
+- Try it: `npx expo login` (same account as Expo Go), then `npm start` (runs `expo start --go`) and scan the QR code with the iPhone Camera; it opens in Expo Go (widget and background refresh need the installed build).
+- Sample data: `EXPO_PUBLIC_USE_SAMPLE=1 npm start`.
 - Install for real: `npx eas-cli build -p ios --profile production --auto-submit` sends it to TestFlight.
