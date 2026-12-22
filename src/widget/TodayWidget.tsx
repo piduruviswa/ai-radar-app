@@ -13,10 +13,10 @@ export type TodayWidgetProps = {
 const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
   'widget';
   const dark = env.colorScheme === 'dark';
-  const bg = dark ? '#121214' : '#f5f5f3';
-  const ink = dark ? '#f2f2f0' : '#16171a';
-  const muted = dark ? '#a0a3aa' : '#5d6068';
-  const red = dark ? '#4ade80' : '#15803d'; // progress uses the success green
+  const bg = dark ? '#121314' : '#f5f5f3';
+  const ink = dark ? '#f1f1ef' : '#16171a';
+  const muted = dark ? '#a3a6ad' : '#5d6068';
+  const red = dark ? '#6fd08f' : '#1f7a3e'; // progress uses the success green
   const progress = p.total > 0 ? Math.min(1, p.read / p.total) : 0;
   const count = p.total > 0 ? (p.read >= p.total ? 'All read' : `${p.read} of ${p.total} read`) : 'Waiting for today';
 

@@ -1,16 +1,16 @@
-// Design v5 ("Watch & scroll", led by design-taste-frontend), shared with the AI Radar web page:
+// Design v5 ("Watch & scroll", led by design-taste-frontend), from /mnt/project-files/ai-daily/design-v5-tokens.css:
 // plain words, one family (Geist), soft grey canvas, colour taken from the day's top video.
 import { useColorScheme } from 'react-native';
 
 const light = {
-  canvas: '#f5f5f3', card: '#ffffff', ink: '#16171a', muted: '#5d6068', line: '#e2e2de', body: '#33363d',
+  canvas: '#f5f5f3', card: '#ffffff', ink: '#16171a', muted: '#5d6068', line: '#e2e2de', body: '#33363d', soft: '#ececE9',
   button: '#16171a', onButton: '#ffffff', link: '#1f4fbf',
-  success: '#15803d', okBg: '#eef7f0', warning: '#92400e', warnBg: '#fdf6e7',
+  success: '#1f7a3e', okBg: '#eef7f0', warning: '#92400e', warnBg: '#fdf6e7',
 };
 const dark: typeof light = {
-  canvas: '#121214', card: '#1c1d20', ink: '#f2f2f0', muted: '#a0a3aa', line: '#2c2d31', body: '#d4d5d9',
-  button: '#f2f2f0', onButton: '#16171a', link: '#9db8ff',
-  success: '#4ade80', okBg: '#12261a', warning: '#fbbf24', warnBg: '#2a2110',
+  canvas: '#121314', card: '#1c1d20', ink: '#f1f1ef', muted: '#a3a6ad', line: '#2c2e33', body: '#d4d5d9', soft: '#24262a',
+  button: '#f1f1ef', onButton: '#121314', link: '#9db8ff',
+  success: '#6fd08f', okBg: '#12261a', warning: '#fbbf24', warnBg: '#2a2110',
 };
 export type Colors = typeof light;
 export const space = { s1: 4, s2: 8, s3: 16, s4: 24, s5: 32, s6: 48 };
@@ -23,6 +23,6 @@ export function useColors(): Colors { return useColorScheme() === 'dark' ? dark 
 export function tintPanel(hex: string, darkMode: boolean): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); const h = m ? m[1] : DEFAULT_TINT.slice(1);
   const rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
-  const base = darkMode ? [28, 29, 32] : [255, 255, 255]; const a = darkMode ? 0.35 : 0.22;
+  const base = darkMode ? [28, 29, 32] : [255, 255, 255]; const a = 0.24; // color-mix(in oklab, tint 24%, card)
   return '#' + rgb.map((v, i) => Math.round(base[i] + (v - base[i]) * a).toString(16).padStart(2, '0')).join('');
 }

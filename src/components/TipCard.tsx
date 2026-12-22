@@ -12,10 +12,15 @@ export default function TipCard({ t, tried, onTried, width = 290 }: { t: Tip & {
   const text = t.try || t.how || '';
   return (
     <Card width={width} style={{ gap: 6 }}>
-      <T size={14} color={c.muted} lines={1}>{t.tool}</T>
+      <T size={14} color={c.muted} lines={2}><T w="semi" size={14}>{t.tool}</T>{t.plan ? `, ${t.plan}` : ''}</T>
       <Pressable onPress={() => openLink(t.url)} disabled={!t.url} accessibilityRole="link"><T w="semi" size={16} lh={1.3}>{t.title}</T></Pressable>
       <T size={14} color={c.body} lines={5}>{t.how}</T>
-      {t.try ? <T size={13} color={c.muted} lines={3} style={{ fontFamily: 'Menlo' }} selectable>{t.try}</T> : null}
+      {t.try ? (
+        <View style={{ backgroundColor: c.soft, borderRadius: 10, padding: 10 }}>
+          <T size={13} color={c.muted}>Try this</T>
+          <T size={13} lines={4} style={{ fontFamily: 'Menlo' }} selectable>{t.try}</T>
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: space.s1 }}>
         <Pressable onPress={async () => { await Clipboard.setStringAsync(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
           accessibilityRole="button" accessibilityLabel={`Copy the steps for ${t.title}`}
