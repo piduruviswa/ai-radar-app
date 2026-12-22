@@ -1,0 +1,14 @@
+name: Publish update
+
+on:
+  push:
+    branches: ['main']
+    paths: ['src/**', 'assets/**', 'app.json', 'package.json', 'index.ts']
+
+jobs:
+  publish:
+    name: Publish update
+    type: update
+    params:
+      branch: main
+      message: AI Radar for Expo Go
