@@ -1,5 +1,5 @@
-import { HStack, ProgressView, Rectangle, Spacer, Text, VStack } from '@expo/ui/swift-ui';
-import { containerBackground, font, foregroundStyle, frame, tint, widgetURL } from '@expo/ui/swift-ui/modifiers';
+import { HStack, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import { containerBackground, font, foregroundStyle, tint, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 export type TodayWidgetProps = {
@@ -13,10 +13,10 @@ export type TodayWidgetProps = {
 const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
   'widget';
   const dark = env.colorScheme === 'dark';
-  const bg = dark ? '#111113' : '#ffffff';
-  const ink = dark ? '#f4f4f5' : '#18181b';
-  const muted = dark ? '#a1a1aa' : '#475569';
-  const red = dark ? '#f87171' : '#dc2626';
+  const bg = dark ? '#121214' : '#f5f5f3';
+  const ink = dark ? '#f2f2f0' : '#16171a';
+  const muted = dark ? '#a0a3aa' : '#5d6068';
+  const red = dark ? '#4ade80' : '#15803d'; // progress uses the success green
   const progress = p.total > 0 ? Math.min(1, p.read / p.total) : 0;
   const count = p.total > 0 ? (p.read >= p.total ? 'All read' : `${p.read} of ${p.total} read`) : 'Waiting for today';
 
@@ -34,8 +34,7 @@ const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
 
   const mast = (
     <HStack spacing={6}>
-      <Rectangle modifiers={[frame({ width: 9, height: 9 }), foregroundStyle(red)]} />
-      <Text modifiers={[font({ family: 'Georgia-Bold', size: 15 }), foregroundStyle(ink)]}>AI Radar</Text>
+      <Text modifiers={[font({ weight: 'bold', size: 15 }), foregroundStyle(ink)]}>AI Radar</Text>
       <Spacer />
       <Text modifiers={[font({ size: 11 }), foregroundStyle(muted)]}>{p.dateLabel}</Text>
     </HStack>
@@ -44,14 +43,11 @@ const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
   if (env.widgetFamily === 'systemSmall') {
     return (
       <VStack alignment="leading" spacing={4} modifiers={[widgetURL('airadar://today'), containerBackground(bg, 'widget')]}>
-        <HStack spacing={6}>
-          <Rectangle modifiers={[frame({ width: 9, height: 9 }), foregroundStyle(red)]} />
-          <Text modifiers={[font({ family: 'Georgia-Bold', size: 15 }), foregroundStyle(ink)]}>AI Radar</Text>
-        </HStack>
+        <Text modifiers={[font({ weight: 'bold', size: 15 }), foregroundStyle(ink)]}>AI Radar</Text>
         <Spacer />
         <HStack alignment="firstTextBaseline" spacing={2}>
-          <Text modifiers={[font({ family: 'Georgia', size: 40 }), foregroundStyle(ink)]}>{p.read}</Text>
-          <Text modifiers={[font({ family: 'Georgia', size: 18 }), foregroundStyle(muted)]}>/ {p.total}</Text>
+          <Text modifiers={[font({ weight: 'semibold', size: 40 }), foregroundStyle(ink)]}>{p.read}</Text>
+          <Text modifiers={[font({ size: 18 }), foregroundStyle(muted)]}>/ {p.total}</Text>
         </HStack>
         <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{p.total > 0 && p.read >= p.total ? 'Today covered' : 'stories read today'}</Text>
         <ProgressView value={progress} modifiers={[tint(red)]} />
@@ -62,8 +58,7 @@ const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
   return (
     <VStack alignment="leading" spacing={6} modifiers={[widgetURL('airadar://today'), containerBackground(bg, 'widget')]}>
       {mast}
-      <Rectangle modifiers={[frame({ height: 2 }), foregroundStyle(ink)]} />
-      <Text modifiers={[font({ family: 'Georgia', size: 17 }), foregroundStyle(ink)]}>{p.lead}</Text>
+      <Text modifiers={[font({ weight: 'semibold', size: 16 }), foregroundStyle(ink)]}>{p.lead}</Text>
       <Spacer />
       <HStack spacing={8}>
         <ProgressView value={progress} modifiers={[tint(red)]} />

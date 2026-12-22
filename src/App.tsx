@@ -1,5 +1,4 @@
-import { Newsreader_500Medium, Newsreader_600SemiBold, Newsreader_700Bold } from '@expo-google-fonts/newsreader';
-import { Roboto_400Regular, Roboto_500Medium, Roboto_700Bold } from '@expo-google-fonts/roboto';
+import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold } from '@expo-google-fonts/geist';
 import { useFonts } from 'expo-font';
 import { isRunningInExpoGo } from 'expo';
 import * as Linking from 'expo-linking';
@@ -129,12 +128,12 @@ function Shell() {
         {tab === 'library' && <Library feed={st.feed} tried={tried} />}
         {tab === 'settings' && <Settings prefs={prefs} setNudge={setNudge} setTime={(h, m) => updatePrefs({ ...prefs, hour: h, minute: m })} permDenied={permDenied} fetchedAt={st.fetchedAt} source={st.source} isExpoGo={expoGo} />}
       </View>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 3, borderTopColor: c.rule, backgroundColor: c.canvas, paddingBottom: ins.bottom }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.canvas, paddingBottom: ins.bottom }}>
         {tabs.map(([k, l]) => {
           const on = tab === k;
           return (
             <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} style={{ flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ paddingHorizontal: space.s2, paddingVertical: space.s1, borderBottomWidth: 3, borderBottomColor: on ? c.red : 'transparent' }}>
+              <View style={{ paddingHorizontal: space.s2, paddingVertical: space.s1, borderRadius: 999, backgroundColor: on ? c.card : 'transparent' }}>
                 <T w={on ? 'bold' : 'medium'} size={15} color={on ? c.ink : c.muted}>{l}</T>
               </View>
             </Pressable>
@@ -146,7 +145,7 @@ function Shell() {
 }
 
 export default function App() {
-  const [ok] = useFonts({ Newsreader_500Medium, Newsreader_600SemiBold, Newsreader_700Bold, Roboto_400Regular, Roboto_500Medium, Roboto_700Bold });
-  if (!ok) return <View style={{ flex: 1, backgroundColor: '#ffffff' }} />;
+  const [ok] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold });
+  if (!ok) return <View style={{ flex: 1, backgroundColor: '#f5f5f3' }} />;
   return <SafeAreaProvider><Shell /></SafeAreaProvider>;
 }

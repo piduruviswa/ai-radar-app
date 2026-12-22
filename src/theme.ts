@@ -1,22 +1,28 @@
-// Design system v4 from ui-ux-pro-max, shared with the AI Radar web page:
-// Minimalism & Swiss Style, editorial news type (Newsreader + Roboto), breaking red + link blue.
+// Design v5 ("Watch & scroll", led by design-taste-frontend), shared with the AI Radar web page:
+// plain words, one family (Geist), soft grey canvas, colour taken from the day's top video.
 import { useColorScheme } from 'react-native';
 
 const light = {
-  canvas: '#ffffff', tint: '#fef2f2', ink: '#18181b', muted: '#475569', line: '#e7e5e4', rule: '#18181b',
-  red: '#dc2626', onRed: '#ffffff', blue: '#1e40af', onBlue: '#ffffff', bluePressed: '#1e3a8a',
-  success: '#15803d', okBg: '#f0fdf4', warning: '#92400e', warnBg: '#fffbeb',
+  canvas: '#f5f5f3', card: '#ffffff', ink: '#16171a', muted: '#5d6068', line: '#e2e2de', body: '#33363d',
+  button: '#16171a', onButton: '#ffffff', link: '#1f4fbf',
+  success: '#15803d', okBg: '#eef7f0', warning: '#92400e', warnBg: '#fdf6e7',
 };
 const dark: typeof light = {
-  canvas: '#111113', tint: '#1d1416', ink: '#f4f4f5', muted: '#a1a1aa', line: '#2a2a2e', rule: '#f4f4f5',
-  red: '#f87171', onRed: '#1a0505', blue: '#93b4ff', onBlue: '#0b1640', bluePressed: '#b4cbff',
-  success: '#4ade80', okBg: '#0f2417', warning: '#fbbf24', warnBg: '#261c0b',
+  canvas: '#121214', card: '#1c1d20', ink: '#f2f2f0', muted: '#a0a3aa', line: '#2c2d31', body: '#d4d5d9',
+  button: '#f2f2f0', onButton: '#16171a', link: '#9db8ff',
+  success: '#4ade80', okBg: '#12261a', warning: '#fbbf24', warnBg: '#2a2110',
 };
 export type Colors = typeof light;
 export const space = { s1: 4, s2: 8, s3: 16, s4: 24, s5: 32, s6: 48 };
-export const radius = 4; // controls only; panels are square
-export const font = {
-  regular: 'Roboto_400Regular', medium: 'Roboto_500Medium', bold: 'Roboto_700Bold',
-  serif: 'Newsreader_500Medium', serifSemi: 'Newsreader_600SemiBold', serifBold: 'Newsreader_700Bold',
-};
+export const radius = { control: 10, card: 14, thumb: 12, hero: 18 };
+export const font = { regular: 'Geist_400Regular', medium: 'Geist_500Medium', semi: 'Geist_600SemiBold', bold: 'Geist_700Bold' };
+export const DEFAULT_TINT = '#5b6b7a';
 export function useColors(): Colors { return useColorScheme() === 'dark' ? dark : light; }
+
+// Mix a hex colour toward white (light) or the canvas (dark), like color-mix(in oklab, tint 22%, #fff).
+export function tintPanel(hex: string, darkMode: boolean): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); const h = m ? m[1] : DEFAULT_TINT.slice(1);
+  const rgb = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+  const base = darkMode ? [28, 29, 32] : [255, 255, 255]; const a = darkMode ? 0.35 : 0.22;
+  return '#' + rgb.map((v, i) => Math.round(base[i] + (v - base[i]) * a).toString(16).padStart(2, '0')).join('');
+}

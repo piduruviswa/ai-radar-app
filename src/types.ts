@@ -1,7 +1,7 @@
 export type News = { title: string; url?: string; source?: string; date?: string; cat?: string; summary?: string; why?: string };
-export type Video = { id: string; title: string; url: string; channel: string; ago?: string; views?: number; perHour?: number; outlier?: number };
+export type Video = { tint?: string; id: string; title: string; url: string; channel: string; ago?: string; views?: number; perHour?: number; outlier?: number };
 export type Day = {
-  date: string; updatedAt?: string;
+  date: string; updatedAt?: string; headline?: string;
   news?: News[];
   papers?: { title: string; summary?: string; url: string }[];
   x?: { name?: string; handle?: string; date?: string; text: string; url: string; views?: string; via?: string }[];

@@ -23,29 +23,27 @@ export default function Library({ feed, tried }: { feed: Feed | null; tried: Rec
   return (
     <View style={{ flex: 1, backgroundColor: c.canvas, paddingTop: ins.top + space.s3 }}>
       <View style={{ paddingHorizontal: space.s3 }}>
-        <View style={{ borderBottomWidth: 3, borderBottomColor: c.rule, paddingBottom: space.s2 }}>
-          <T w="serifBold" size={32} lh={1.1} accessibilityRole="header">Library</T>
-        </View>
+        <T w="bold" size={28} accessibilityRole="header">Library</T>
         <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c.line }}>
           {([['words', `AI words · ${words.length}`], ['tips', `Tips · ${tips.length}`]] as const).map(([k, l]) => (
             <Pressable key={k} onPress={() => { setMode(k); setQ(''); }} accessibilityRole="tab" accessibilityState={{ selected: mode === k }}
-              style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: space.s2, marginRight: space.s3, borderBottomWidth: 3, borderBottomColor: mode === k ? c.red : 'transparent' }}>
+              style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: space.s2, marginRight: space.s3, borderBottomWidth: 2, borderBottomColor: mode === k ? c.ink : 'transparent' }}>
               <T w={mode === k ? 'bold' : 'medium'} size={15} color={mode === k ? c.ink : c.muted}>{l}</T>
             </Pressable>
           ))}
         </View>
         <TextInput value={q} onChangeText={setQ} placeholder={mode === 'words' ? 'Search words' : 'Search tips or a tool name'} placeholderTextColor={c.muted} clearButtonMode="while-editing" autoCorrect={false}
           accessibilityLabel={mode === 'words' ? 'Search words' : 'Search tips'}
-          style={{ marginTop: space.s3, minHeight: 44, borderRadius: radius, borderWidth: 1, borderColor: c.line, paddingHorizontal: space.s3, color: c.ink, fontFamily: font.regular, fontSize: 16 }} />
+          style={{ marginTop: space.s3, minHeight: 44, borderRadius: radius.control, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, paddingHorizontal: space.s3, color: c.ink, fontFamily: font.regular, fontSize: 16 }} />
       </View>
       <FlatList data={list} keyExtractor={r => r.k} keyboardDismissMode="on-drag" contentContainerStyle={{ padding: space.s3, paddingBottom: space.s5 }}
         ListEmptyComponent={<Empty>{all.length ? (mode === 'words' ? 'No match. Try a shorter word.' : 'No match. Try a tool name.') : 'The library fills up as the morning refresh adds more.'}</Empty>}
         renderItem={({ item: r, index }) => (
           <Pressable disabled={!safeUrl(r.url)} onPress={() => openLink(r.url)} accessibilityRole={safeUrl(r.url) ? 'link' : undefined}
             style={{ paddingVertical: space.s3, borderTopWidth: index ? 1 : 0, borderTopColor: c.line }}>
-            <T w="bold" size={12} color={c.red}>{r.label}</T>
-            <T w="serifSemi" size={19}>{r.title}</T>
-            <T size={15} style={{ marginTop: 2 }}>{r.body}</T>
+            <T size={13} color={c.muted}>{r.label}</T>
+            <T w="semi" size={17}>{r.title}</T>
+            <T size={15} color={c.body} style={{ marginTop: 2 }}>{r.body}</T>
             {r.extra ? <T size={14} color={c.muted} style={{ marginTop: space.s1, fontStyle: mode === 'words' ? 'italic' : 'normal' }}>{r.extra}</T> : null}
           </Pressable>
         )} />
