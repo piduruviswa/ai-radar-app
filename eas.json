@@ -1,0 +1,8 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "simulator": { "developmentClient": false, "ios": { "simulator": true }, "env": { "EXPO_PUBLIC_USE_SAMPLE": "0" } },
+    "production": { "autoIncrement": true }
+  },
+  "submit": { "production": {} }
+}

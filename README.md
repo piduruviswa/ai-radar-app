@@ -1,0 +1,14 @@
+# AI Radar (iPhone)
+
+Personal iPhone app for the AI Radar daily briefing. Today's lead story, Ping the reading companion,
+14 days of history, AI words, an opt-in morning nudge and a home-screen widget.
+
+## Data
+`feed/feed.json` is written every morning (about 6:40 AM ET) by the AI Radar refresh. It holds public
+news summaries only: the last 14 `days`, the `glossary` and upcoming Maven `events`. The app reads it from
+`raw.githubusercontent.com`, caches it on the phone, and works offline with the last copy.
+
+## Run
+- Try it: `npx expo start`, then scan the QR code with Expo Go (widget and background refresh need the installed build).
+- Sample data: `EXPO_PUBLIC_USE_SAMPLE=1 npx expo start`.
+- Install for real: `npx eas-cli build -p ios --profile production --auto-submit` sends it to TestFlight.
