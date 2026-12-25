@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Bookmark } from './items';
 
 const READ = 'airadar.read';
 const PREFS = 'airadar.prefs';
@@ -7,14 +8,21 @@ export type Prefs = { nudge: boolean; hour: number; minute: number; askedNudge: 
 export const defaultPrefs: Prefs = { nudge: false, hour: 7, minute: 30, askedNudge: false };
 
 export async function getRead(): Promise<ReadMap> { try { return JSON.parse((await AsyncStorage.getItem(READ)) || '{}'); } catch { return {}; } }
-export async function saveRead(r: ReadMap, keepDays: string[]) {
-  const keep = new Set(keepDays); const out: ReadMap = {};
-  Object.keys(r).forEach(k => { if (keep.has(k)) out[k] = r[k]; });
-  await AsyncStorage.setItem(READ, JSON.stringify(out));
-}
+export async function saveRead(r: ReadMap) { await AsyncStorage.setItem(READ, JSON.stringify(r)); }
 export async function getPrefs(): Promise<Prefs> { try { return { ...defaultPrefs, ...JSON.parse((await AsyncStorage.getItem(PREFS)) || '{}') }; } catch { return defaultPrefs; } }
 export async function savePrefs(p: Prefs) { await AsyncStorage.setItem(PREFS, JSON.stringify(p)); }
 
 const TRIED = 'airadar.tried';
 export async function getTried(): Promise<Record<string, boolean>> { try { return JSON.parse((await AsyncStorage.getItem(TRIED)) || '{}'); } catch { return {}; } }
 export async function saveTried(t: Record<string, boolean>) { await AsyncStorage.setItem(TRIED, JSON.stringify(t)); }
+
+const SAVED = 'airadar.bookmarks';
+export async function getBookmarks(): Promise<Bookmark[]> { try { const b = JSON.parse((await AsyncStorage.getItem(SAVED)) || '[]'); return Array.isArray(b) ? b : []; } catch { return []; } }
+export async function saveBookmarks(b: Bookmark[]) { await AsyncStorage.setItem(SAVED, JSON.stringify(b)); }
+
+// What the signed-in account still has to send to the server, and whose data is on this phone.
+const SYNC = 'airadar.sync';
+export type Op = { id: string; type: 'open_app' | 'view_day' | 'open_item' | 'read' | 'tried' | 'bookmark'; at: string; key?: string; kind?: string; title?: string; url?: string; source?: string; day?: string; on?: boolean };
+export type SyncState = { owner: string | null; queue: Op[] };
+export async function getSync(): Promise<SyncState> { try { const s = JSON.parse((await AsyncStorage.getItem(SYNC)) || '{}'); return { owner: s.owner || null, queue: Array.isArray(s.queue) ? s.queue : [] }; } catch { return { owner: null, queue: [] }; } }
+export async function saveSync(s: SyncState) { await AsyncStorage.setItem(SYNC, JSON.stringify(s)); }

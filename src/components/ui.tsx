@@ -35,9 +35,16 @@ export function Rail({ children }: { children: ReactNode }) {
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" contentContainerStyle={{ gap: space.s3, paddingHorizontal: PAD, paddingBottom: space.s1 }}>{children}</ScrollView>;
 }
 
-export function Card({ children, style, onPress, label, width }: { children: ReactNode; style?: ViewStyle; onPress?: () => void; label?: string; width?: number }) {
+// The footer sits outside the pressable part, so VoiceOver can reach its buttons.
+export function Card({ children, style, onPress, label, width, footer }: { children: ReactNode; style?: ViewStyle; onPress?: () => void; label?: string; width?: number; footer?: ReactNode }) {
   const c = useColors();
   const base: ViewStyle = { backgroundColor: c.card, borderWidth: 1, borderColor: c.line, borderRadius: radius.card, padding: space.s3, width };
+  if (footer) return (
+    <View style={[base, style]}>
+      <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'link' : undefined} accessibilityLabel={label} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.7 : 1 })}>{children}</Pressable>
+      <View style={{ marginTop: space.s2 }}>{footer}</View>
+    </View>
+  );
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={label} style={({ pressed }) => [base, style, pressed && { opacity: 0.7 }]}>{children}</Pressable>;
 }
@@ -48,17 +55,6 @@ export function Thumb({ id, width, radiusPx = radius.thumb }: { id: string; widt
     <View style={{ width, aspectRatio: 16 / 9, borderRadius: radiusPx, overflow: 'hidden', backgroundColor: c.line }}>
       <Image source={{ uri: `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg` }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
     </View>
-  );
-}
-
-// A row in a list, separated by a hairline above.
-export function Row({ url, onPress, children, label, first, style }: { url?: string; onPress?: () => void; children: ReactNode; label?: string; first?: boolean; style?: ViewStyle }) {
-  const c = useColors();
-  return (
-    <Pressable onPress={onPress || (() => openLink(url))} disabled={!onPress && !safeUrl(url)} accessibilityRole="link" accessibilityLabel={label}
-      style={({ pressed }) => [{ paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: c.line }, style, pressed && { opacity: 0.6 }]}>
-      {children}
-    </Pressable>
   );
 }
 
@@ -105,6 +101,16 @@ export function Check({ on, onPress, label, onText, offText }: { on: boolean; on
       style={{ minWidth: 36, minHeight: 36, borderRadius: 999, borderWidth: 1, borderColor: on ? c.success : c.line, backgroundColor: on ? c.okBg : c.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: onText || offText ? 12 : 0, flexDirection: 'row', gap: space.s1 }}>
       <T w="semi" size={14} color={on ? c.success : c.muted}>{on ? '✓' : ''}</T>
       {(on ? onText : offText) ? <T w="medium" size={13} color={on ? c.success : c.muted}>{on ? onText : offText}</T> : null}
+    </Pressable>
+  );
+}
+
+export function SaveButton({ on, onPress, title }: { on: boolean; onPress: () => void; title: string }) {
+  const c = useColors();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${on ? 'Remove from saved' : 'Save'}: ${title}`} hitSlop={6}
+      style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, alignSelf: 'flex-start', justifyContent: 'center', borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card, opacity: pressed ? 0.7 : 1 })}>
+      <T w="medium" size={13} color={on ? c.canvas : c.muted}>{on ? 'Saved' : 'Save'}</T>
     </Pressable>
   );
 }
