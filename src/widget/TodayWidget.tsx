@@ -44,12 +44,13 @@ const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
     return (
       <VStack alignment="leading" spacing={4} modifiers={[widgetURL('airadar://today'), containerBackground(bg, 'widget')]}>
         <Text modifiers={[font({ weight: 'bold', size: 15 }), foregroundStyle(ink)]}>AI Radar</Text>
+        <Text modifiers={[font({ size: 11 }), foregroundStyle(muted)]}>{p.dateLabel}</Text>
         <Spacer />
         <HStack alignment="firstTextBaseline" spacing={2}>
           <Text modifiers={[font({ weight: 'semibold', size: 40 }), foregroundStyle(ink)]}>{p.read}</Text>
           <Text modifiers={[font({ size: 18 }), foregroundStyle(muted)]}>/ {p.total}</Text>
         </HStack>
-        <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{p.total > 0 && p.read >= p.total ? 'Today covered' : 'stories read today'}</Text>
+        <Text modifiers={[font({ size: 12 }), foregroundStyle(muted)]}>{p.total > 0 && p.read >= p.total ? 'All read' : 'stories read'}</Text>
         <ProgressView value={progress} modifiers={[tint(red)]} />
       </VStack>
     );

@@ -84,11 +84,16 @@ export function Button({ title, onPress, kind = 'primary', small, disabled, labe
   );
 }
 
+export function TextLink({ title, onPress, disabled, role = 'button' }: { title: string; onPress: () => void; disabled?: boolean; role?: 'button' | 'link' }) {
+  const c = useColors();
+  return <Pressable onPress={onPress} disabled={disabled} accessibilityRole={role} style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', opacity: pressed || disabled ? 0.6 : 1 })}><T w="semi" size={15} color={c.link}>{title}</T></Pressable>;
+}
+
 export function Chip({ label, count, on, onPress }: { label: string; count?: number; on: boolean; onPress: () => void }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}
-      style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card }}>
+      style={{ minHeight: 44, paddingHorizontal: space.s3, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card }}>
       <T w="medium" size={14} color={on ? c.canvas : c.ink}>{label}{count != null ? <T size={14} color={on ? c.canvas : c.muted}>{` ${count}`}</T> : null}</T>
     </Pressable>
   );
@@ -98,18 +103,18 @@ export function Check({ on, onPress, label, onText, offText }: { on: boolean; on
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={label} hitSlop={6}
-      style={{ minWidth: 36, minHeight: 36, borderRadius: 999, borderWidth: 1, borderColor: on ? c.success : c.line, backgroundColor: on ? c.okBg : c.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: onText || offText ? 12 : 0, flexDirection: 'row', gap: space.s1 }}>
+      style={{ minWidth: 36, minHeight: 36, borderRadius: 999, borderWidth: 1, borderColor: on ? c.success : c.edge, backgroundColor: on ? c.okBg : c.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: onText || offText ? 12 : 0, flexDirection: 'row', gap: space.s1 }}>
       <T w="semi" size={14} color={on ? c.success : c.muted}>{on ? '✓' : ''}</T>
       {(on ? onText : offText) ? <T w="medium" size={13} color={on ? c.success : c.muted}>{on ? onText : offText}</T> : null}
     </Pressable>
   );
 }
 
-export function SaveButton({ on, onPress, title }: { on: boolean; onPress: () => void; title: string }) {
+export function SaveButton({ on, onPress, title, inRow }: { on: boolean; onPress: () => void; title: string; inRow?: boolean }) {
   const c = useColors();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${on ? 'Remove from saved' : 'Save'}: ${title}`} hitSlop={6}
-      style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, alignSelf: 'flex-start', justifyContent: 'center', borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card, opacity: pressed ? 0.7 : 1 })}>
+      style={({ pressed }) => ({ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, alignSelf: inRow ? 'center' : 'flex-start', justifyContent: 'center', borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card, opacity: pressed ? 0.7 : 1 })}>
       <T w="medium" size={13} color={on ? c.canvas : c.muted}>{on ? 'Saved' : 'Save'}</T>
     </Pressable>
   );

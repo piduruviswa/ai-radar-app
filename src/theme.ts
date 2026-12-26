@@ -1,14 +1,13 @@
-// Design v5 ("Watch & scroll", led by design-taste-frontend), from /mnt/project-files/ai-daily/design-v5-tokens.css:
-// plain words, one family (Geist), soft grey canvas, colour taken from the day's top video.
+// Design v5, "Watch & scroll": plain words, one family (Geist), soft grey canvas, colour taken from the day's top video.
 import { useColorScheme } from 'react-native';
 
 const light = {
-  canvas: '#f5f5f3', card: '#ffffff', ink: '#16171a', muted: '#5d6068', line: '#e2e2de', body: '#33363d', soft: '#ececE9',
+  canvas: '#f5f5f3', card: '#ffffff', ink: '#16171a', muted: '#5d6068', line: '#e2e2de', edge: '#80838a', /* outline of an empty control, 3:1 on canvas and card */ body: '#33363d', soft: '#ececE9',
   button: '#16171a', onButton: '#ffffff', link: '#1f4fbf',
   success: '#1f7a3e', okBg: '#eef7f0', warning: '#92400e', warnBg: '#fdf6e7',
 };
 const dark: typeof light = {
-  canvas: '#121314', card: '#1c1d20', ink: '#f1f1ef', muted: '#a3a6ad', line: '#2c2e33', body: '#d4d5d9', soft: '#24262a',
+  canvas: '#121314', card: '#1c1d20', ink: '#f1f1ef', muted: '#a3a6ad', line: '#2c2e33', edge: '#74777f', body: '#d4d5d9', soft: '#24262a',
   button: '#f1f1ef', onButton: '#121314', link: '#9db8ff',
   success: '#6fd08f', okBg: '#12261a', warning: '#fbbf24', warnBg: '#2a2110',
 };
