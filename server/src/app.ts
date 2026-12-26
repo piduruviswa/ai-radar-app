@@ -236,15 +236,19 @@ export function createApp(cfg: Config) {
   });
 
   // The caller has checked that Google or Apple vouches for the email. It's only needed the first time.
-  const outsideUser = (provider: 'google' | 'apple', subject: string, email: string, name: string | null) => tx(db, async q => {
+  const outsideUser = (provider: 'google' | 'apple', subject: string, email: string | null, name: string | null) => tx(db, async q => {
     const known = await q.query<User>(`SELECT ${USER} FROM identities JOIN users ON users.id = identities.user_id WHERE provider = $1 AND subject = $2`, [provider, subject]);
     if (known.rowCount) return known.rows[0];
+    // Checked here, inside the transaction, because the account may have been deleted a moment ago.
+    if (!email) return fail(400, 'apple_no_email', "Apple didn't share a confirmed email address. In iOS Settings, open your Apple Account, then Sign in with Apple, remove AI Radar and try again.");
     let user = (await q.query<User>(`SELECT ${USER} FROM users WHERE email = $1`, [email])).rows[0];
     if (user && !user.email_verified_at) {
       // Whoever made this account never proved they own the address, and Google or Apple just proved this person does.
       // Drop the old password and sign-ins so the first person can't share the account.
+      // Their agreement to recording isn't this person's either.
       await q.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
-      user = (await q.query<User>(`UPDATE users SET password_hash = NULL, email_verified_at = now(), name = COALESCE($2, name) WHERE id = $1 RETURNING ${USER}`, [user.id, name])).rows[0];
+      await q.query('DELETE FROM activity_events WHERE user_id = $1', [user.id]);
+      user = (await q.query<User>(`UPDATE users SET password_hash = NULL, activity = false, activity_since = NULL, email_verified_at = now(), name = COALESCE($2, name) WHERE id = $1 RETURNING ${USER}`, [user.id, name])).rows[0];
     } else if (!user) {
       user = (await q.query<User>(`INSERT INTO users (email, name, email_verified_at) VALUES ($1, $2, now()) RETURNING ${USER}`, [email, name])).rows[0];
     }
@@ -286,9 +290,7 @@ export function createApp(cfg: Config) {
       console.error('apple sign-in failed:', why(e));
       return fail(502, 'apple_failed', "Apple sign-in didn't finish. Please try again.");
     }
-    const known = await db.query(`SELECT 1 FROM identities WHERE provider = 'apple' AND subject = $1`, [who.subject]);
-    if (!known.rowCount && !(who.email && who.emailVerified)) fail(400, 'apple_no_email', "Apple didn't share a confirmed email address. In iOS Settings, open your Apple Account, then Sign in with Apple, remove AI Radar and try again.");
-    const user = await outsideUser('apple', who.subject, known.rowCount ? '' : emailOf(who.email), nameOf(b.name));
+    const user = await outsideUser('apple', who.subject, who.email && who.emailVerified ? emailOf(who.email) : null, nameOf(b.name));
     await db.query(`UPDATE identities SET refresh_token = $2 WHERE provider = 'apple' AND subject = $1`, [who.subject, sealed]);
     return c.json(await startSession(db, user));
   });
@@ -311,8 +313,9 @@ export function createApp(cfg: Config) {
     const id = c.get('user').id;
     const links = await db.query("SELECT subject, refresh_token FROM identities WHERE user_id = $1 AND provider = 'apple' AND refresh_token IS NOT NULL", [id]);
     await db.query('DELETE FROM users WHERE id = $1', [id]);
-    // The account is gone whether or not Apple answers.
-    if (apple) for (const l of links.rows) await apple.revoke(l.refresh_token, l.subject).catch(() => apple.revoke(l.refresh_token, l.subject)).catch(e => console.error('apple revoke failed:', why(e)));
+    // The account is gone whether or not Apple answers, so don't keep the phone waiting long for it.
+    const ended = Promise.all(links.rows.map(l => apple?.revoke(l.refresh_token, l.subject).catch(() => apple.revoke(l.refresh_token, l.subject)).catch(e => console.error('apple revoke failed:', why(e)))));
+    let t; await Promise.race([ended, new Promise(r => { t = setTimeout(r, 3000); })]); clearTimeout(t);
     return c.json({ ok: true });
   });
   // Recording is opt-in. Turning it off also deletes what was recorded.
@@ -320,7 +323,7 @@ export function createApp(cfg: Config) {
     const { on } = await body(c); const id = c.get('user').id;
     if (typeof on !== 'boolean') return fail(400, 'bad_request', 'Say whether to turn it on or off.');
     await tx(db, async q => {
-      await q.query('UPDATE users SET activity = $2 WHERE id = $1', [id, on]);
+      await q.query('UPDATE users SET activity_since = CASE WHEN NOT $2 THEN NULL WHEN activity THEN activity_since ELSE now() END, activity = $2 WHERE id = $1', [id, on]);
       if (!on) await q.query('DELETE FROM activity_events WHERE user_id = $1', [id]);
     });
     return c.json({ user: { ...publicUser(c.get('user')), activity: on } });

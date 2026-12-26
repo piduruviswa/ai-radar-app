@@ -25,6 +25,7 @@ export type ServerConfig = { google: boolean; apple?: boolean; emailCodes: boole
 export const serverConfig = () => api<ServerConfig>('GET', '/v1/config');
 export const register = (email: string, password: string, name: string) => api<Session>('POST', '/v1/auth/register', { body: { email, password, name } });
 export const login = (email: string, password: string) => api<Session>('POST', '/v1/auth/login', { body: { email, password } });
+export const logout = (token: string) => api('POST', '/v1/me/logout', { token }).catch(() => {});
 export const forgot = (email: string) => api('POST', '/v1/auth/forgot', { body: { email } });
 export const reset = (email: string, code: string, password: string) => api<Session>('POST', '/v1/auth/reset', { body: { email, code, password } });
 export const sendVerify = (token: string) => api('POST', '/v1/me/verify/send', { token });

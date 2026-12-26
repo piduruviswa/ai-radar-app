@@ -70,5 +70,5 @@ const TodayWidget = (p: TodayWidgetProps, env: WidgetEnvironment) => {
 };
 
 export default createWidget<TodayWidgetProps>('TodayRadar', TodayWidget, {
-  dateLabel: '', lead: 'Open the app to load today’s radar.', read: 0, total: 0, line: 'Ready when you are.',
+  dateLabel: '', lead: 'Open the app to load today’s briefing.', read: 0, total: 0, line: 'Ready when you are.',
 });

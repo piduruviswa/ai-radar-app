@@ -97,6 +97,8 @@ Once the daily feed carries summaries, add this as the first bullet: "Our own su
 ## Release checklist (owner)
 
 Decide
+- [ ] Merge these changes to `main` first. The app's Privacy policy link and the App Store privacy URL open `PRIVACY.md` there.
+- [ ] A private contact, such as a support email address, added to the Contact section of `PRIVACY.md` and its copy.
 - [ ] The app's name, and the bundle id. It is `app.airadar.personal` now and can't change after the App Store record exists.
 - [ ] Accounts in the first release, or later.
 - [ ] Whether you have the right to show YouTube thumbnails and to summarize X posts under people's names.

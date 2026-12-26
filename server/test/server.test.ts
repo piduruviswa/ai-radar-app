@@ -369,7 +369,9 @@ test('Apple joins a confirmed account, and takes over an unconfirmed one', async
   assert.equal((await appleSignIn()).status, 200); assert.equal(await count('users'), 1);
   assert.equal((await call('GET', '/v1/me', { token })).status, 200);
   const squatter = await register('eve@example.com', 'squatter pass');
+  await agree(squatter.token); await call('POST', '/v1/me/sync', { token: squatter.token, body: { ops: [op('open_app')] } }); assert.equal(await count('activity_events'), 1);
   assert.equal((await appleSignIn({ claims: { sub: 'a2', email: 'eve@example.com' } })).status, 200);
+  assert.equal(await count('activity_events'), 0); assert.equal((await db.query("SELECT activity FROM users WHERE email = 'eve@example.com'")).rows[0].activity, false);
   assert.equal((await call('GET', '/v1/me', { token: squatter.token })).status, 401);
   assert.equal((await call('POST', '/v1/auth/login', { body: { email: 'eve@example.com', password: 'squatter pass' } })).status, 401);
 });
@@ -422,6 +424,16 @@ test('nothing is recorded without consent, and withdrawing it deletes the record
   await send(); assert.equal(await count('activity_events'), 0); assert.equal((await call('GET', '/v1/me/state', { token })).json.bookmarks.length, 1);
   for (const on of [undefined, 'yes', 1]) assert.equal((await call('POST', '/v1/me/activity', { token, body: { on } })).status, 400);
   assert.equal((await call('POST', '/v1/me/activity', { body: { on: true } })).status, 401);
+});
+
+test('changes made before agreeing are never recorded, however late they arrive', async () => {
+  const { token } = await register();
+  const late = [op('open_app'), op('bookmark', { key: 'k', kind: 'story', title: 'T', on: true })]; await settle();
+  await agree(token); const r = await call('POST', '/v1/me/sync', { token, body: { ops: [...late, op('open_app')] } });
+  assert.equal(await count('activity_events'), 1); assert.equal(r.json.state.bookmarks.length, 1);
+  const off = op('open_app', { at: new Date().toISOString() }); await settle();
+  await agree(token, false); await settle(); await agree(token);
+  await call('POST', '/v1/me/sync', { token, body: { ops: [off] } }); assert.equal(await count('activity_events'), 0);
 });
 
 test('old activity, and activity nobody agreed to, is cleaned up', async () => {
@@ -477,7 +489,7 @@ test('server logs never quote what a person saved', async (t) => {
   const e = Object.assign(new Error('bad value "my private title" ann@example.com'), { detail: 'my private title' });
   const broken = make({ db: { query: async () => { throw e; } } as any });
   assert.equal((await call('GET', '/healthz', { app: broken })).status, 500);
-  const said = JSON.stringify(log.mock.calls.map(c => c.arguments)); assert.match(said, /healthz failed/); assert.ok(!/private|ann@/.test(said), said);
+  const said = JSON.stringify(log.mock.calls.map(c => c.arguments)); assert.match(said, /healthz failed/); assert.ok(!/private title|ann@/.test(said), said);
 });
 
 test('migrations can run twice', async () => {

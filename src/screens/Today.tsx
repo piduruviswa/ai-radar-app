@@ -114,19 +114,6 @@ export default function Today(p: Props) {
         </View>
       )}
 
-      {p.showNudgeAsk && (
-        <View style={{ paddingHorizontal: PAD, paddingTop: space.s4 }}>
-          <Card>
-            <T w="semi" size={16}>Want a nudge each morning?</T>
-            <T size={14} color={c.muted} style={{ marginTop: space.s1 }}>One quiet notification each morning at 7:30. No story text on your lock screen, and it skips days you've already opened the app. You can change it in Settings.</T>
-            <View style={{ flexDirection: 'row', gap: space.s2, marginTop: 12 }}>
-              <Button small title="Yes, nudge me" onPress={() => p.onNudge(true)} />
-              <Button small kind="secondary" title="Not now" onPress={() => p.onNudge(false)} />
-            </View>
-          </Card>
-        </View>
-      )}
-
       {vids.length > 1 && (
         <Section title="More videos" sub="Sorted by how fast they're gaining views, then the newest uploads" flush>
           {prev && same(d.takingOff, prev.takingOff) ? <View style={{ paddingHorizontal: PAD }}><Note>{SAME}</Note></View> : null}
@@ -171,6 +158,20 @@ export default function Today(p: Props) {
         })}
         {!news.length && <Empty>{days.length ? 'No stories on this day.' : 'Arrives with the morning refresh.'}</Empty>}
       </Section>
+
+      {/* Below the list, because it appears on the first tick and must not move the rows being ticked. */}
+      {p.showNudgeAsk && (
+        <View style={{ paddingHorizontal: PAD, paddingTop: space.s4 }}>
+          <Card>
+            <T w="semi" size={16}>Want a nudge each morning?</T>
+            <T size={14} color={c.muted} style={{ marginTop: space.s1 }}>One quiet notification each morning at 7:30. No story text on your lock screen, and it skips days you've already opened the app. You can change it in Settings.</T>
+            <View style={{ flexDirection: 'row', gap: space.s2, marginTop: 12 }}>
+              <Button small title="Yes, nudge me" onPress={() => p.onNudge(true)} />
+              <Button small kind="secondary" title="Not now" onPress={() => p.onNudge(false)} />
+            </View>
+          </Card>
+        </View>
+      )}
 
       {(d.x || []).length > 0 && (
         <Section title="Posts on X" sub="Our short summaries, not quotes. Tap one for the original post." flush>

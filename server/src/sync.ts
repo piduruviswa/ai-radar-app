@@ -49,11 +49,12 @@ export async function applyOps(db: Db, userId: string, ops: Op[]) {
   const unique = [...new Map(ops.map(o => [o.id, o])).values()];
   await tx(db, async q => {
     // Locks the row, so turning recording off can't be overtaken by a batch already on its way.
-    const agreed = (await q.query('SELECT activity FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0]?.activity;
-    if (agreed) await q.query(
+    const who = (await q.query('SELECT activity, activity_since FROM users WHERE id = $1 FOR UPDATE', [userId])).rows[0];
+    const agreed = who?.activity ? unique.filter(o => who.activity_since && Date.parse(o.at) >= +who.activity_since) : [];
+    if (agreed.length) await q.query(
       `INSERT INTO activity_events (user_id, id, type, item_key, item_kind, item_title, day, turned_on, occurred_at)
        SELECT $1::UUID, id::UUID, type, key, kind, title, day::DATE, "on", at::TIMESTAMPTZ FROM jsonb_to_recordset($2::JSONB) AS t${rows}
-       ON CONFLICT (user_id, id) DO NOTHING`, [userId, JSON.stringify(unique)]);
+       ON CONFLICT (user_id, id) DO NOTHING`, [userId, JSON.stringify(agreed)]);
     await q.query(
       `INSERT INTO bookmarks (user_id, item_key, kind, title, url, source, day, saved, updated_at)
        SELECT $1::UUID, key, kind, title, url, source, day::DATE, "on", at::TIMESTAMPTZ FROM jsonb_to_recordset($2::JSONB) AS t${rows}
@@ -74,7 +75,7 @@ export async function applyOps(db: Db, userId: string, ops: Op[]) {
     const trim = (table: string, id: string, order: string, keep: number) =>
       q.query(`DELETE FROM ${table} WHERE user_id = $1 AND (${id}) IN (SELECT ${id} FROM ${table} WHERE user_id = $1 ORDER BY ${order}, ${id} OFFSET ${keep})`, [userId]);
     const has = (type: string) => ops.some(o => o.type === type);
-    if (agreed) await trim('activity_events', 'id', 'occurred_at DESC', KEEP.activity);
+    if (agreed.length) await trim('activity_events', 'id', 'occurred_at DESC', KEEP.activity);
     if (has('bookmark')) await trim('bookmarks', 'item_key', 'saved DESC, updated_at DESC', KEEP.bookmarks);
     if (has('read')) await trim('story_reads', 'day, item_key', 'is_read DESC, updated_at DESC', KEEP.reads);
     if (has('tried')) await trim('tips_tried', 'tip_key', 'tried DESC, updated_at DESC', KEEP.tips);

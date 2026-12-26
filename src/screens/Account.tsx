@@ -7,7 +7,7 @@ import { ApiError, messageOf } from '../api';
 import { Button, T, TextLink } from '../components/ui';
 import { plural } from '../feed';
 import { openPrivacy } from '../links';
-import { appleSignIn, forgot, googleSignIn, login, register, reset, sendVerify, serverConfig, ServerConfig, verify } from '../session';
+import { appleSignIn, forgot, googleSignIn, login, logout, register, reset, sendVerify, serverConfig, ServerConfig, verify } from '../session';
 import type { Session } from '../api';
 import { font, radius, space, useColors } from '../theme';
 import type { Personal } from '../usePersonal';
@@ -52,6 +52,7 @@ function Body({ start, me, close }: { start: AccountView; me: Personal; close: (
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState(''); const [info, setInfo] = useState('');
   const [confirm, setConfirm] = useState<'delete' | 'signout' | null>(null);
+  const [held, setHeld] = useState<{ s: Session; next: () => void } | null>(null); // signed in, but going on would lose the last account's changes
   const alive = useRef(true);
   useEffect(() => {
     // Expo Go can show Apple's sheet, but Apple signs the result for Expo Go, so our server rightly refuses it.
@@ -60,7 +61,7 @@ function Body({ start, me, close }: { start: AccountView; me: Personal; close: (
     return () => { alive.current = false; };
   }, []);
 
-  const go = (v: AccountView) => { setView(v); setErr(''); setInfo(''); setCode(''); setConfirm(null); if (v !== 'reset') setPw(''); };
+  const go = (v: AccountView) => { setView(v); setErr(''); setInfo(''); setCode(''); setConfirm(null); setHeld(null); if (v !== 'reset') setPw(''); };
   const run = async (what: string, f: () => Promise<void>) => {
     if (busy) return;
     setBusy(what); setErr(''); setInfo('');
@@ -74,24 +75,25 @@ function Body({ start, me, close }: { start: AccountView; me: Personal; close: (
   const signedOut = view === 'account' && !me.user && me.expired;
   useEffect(() => { if (signedOut) { go('login'); setErr("You've been signed out. Sign in again to send what's waiting on this phone."); } }, [signedOut]);
 
-  const finish = async (s: Session) => {
-    await me.signedIn(s);
+  const enter = async (s: Session, next: () => void, sure = false) => {
+    if (!sure && me.wouldLose(s)) { setHeld({ s, next }); return; }
+    setHeld(null); await me.signedIn(s);
     // Signing in is done either way. The switch in the account view shows whether this was saved.
     if (view === 'register' && agree) await me.setActivity(true).catch(() => {});
+    next();
   };
   const signOut = () => run('out', async () => { if (await me.signOut()) close(); else setConfirm('signout'); });
   const actions: Partial<Record<AccountView, [string, () => Promise<void>]>> = {
     register: ['Create account', async () => {
-      await finish(await register(email, pw, name));
-      if (cfg?.emailCodes) go('verify'); else close();
+      await enter(await register(email, pw, name), () => { if (cfg?.emailCodes) go('verify'); else close(); });
     }],
-    login: ['Sign in', async () => { await me.signedIn(await login(email, pw)); close(); }],
+    login: ['Sign in', async () => { await enter(await login(email, pw), close); }],
     forgot: ['Send the code', async () => { await forgot(email); go('reset'); }],
-    reset: ['Save new password', async () => { await me.signedIn(await reset(email, code, pw)); close(); }],
+    reset: ['Save new password', async () => { await enter(await reset(email, code, pw), close); }],
     verify: ['Confirm', async () => { me.updateUser((await verify(me.token()!, code)).user); close(); }],
   };
-  const google = () => run('google', async () => { const s = await googleSignIn(); if (s) { await finish(s); close(); } });
-  const apple = () => run('apple', async () => { const s = await appleSignIn(); if (s) { await finish(s); close(); } });
+  const google = () => run('google', async () => { const s = await googleSignIn(); if (s) await enter(s, close); });
+  const apple = () => run('apple', async () => { const s = await appleSignIn(); if (s) await enter(s, close); });
   const outside = outsideSignIns(cfg, Platform.OS, appleWorks);
   const entry = view === 'register' || view === 'login';
 
@@ -179,6 +181,12 @@ function Body({ start, me, close }: { start: AccountView; me: Personal; close: (
           )}
         </>)}
 
+        {held && (
+          <View style={{ gap: space.s2 }} accessibilityLiveRegion="polite">
+            <T size={15}>{`This phone still holds changes that never reached the account it was using before. If you go on as ${held.s.user.email}, they'll be lost.`}</T>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s2 }}><Button small title="Go on anyway" disabled={!!busy} onPress={() => run('switch', () => enter(held.s, held.next, true))} /><Button small kind="secondary" title="Keep them" onPress={() => { logout(held.s.token); setHeld(null); }} /></View>
+          </View>
+        )}
         {confirm === 'signout' && (
           <View style={{ gap: space.s2 }} accessibilityLiveRegion="polite">
             <T size={15}>Some recent changes haven't reached your account yet. If you sign out now, they'll be lost.</T>

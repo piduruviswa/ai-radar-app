@@ -26,12 +26,19 @@ export function usePersonal() {
   const session = useRef<Session | null>(null);
   const sync = useRef<SyncState>({ owner: null, queue: [] });
   const running = useRef<Promise<void> | null>(null);
+  const deleting = useRef(false); // asked to delete the account, but no answer came back
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const commit = useCallback((next: Partial<Data>) => {
     live.current = { ...live.current, ...next }; setData(live.current);
     if (next.read) saveRead(next.read); if (next.tried) saveTried(next.tried); if (next.bookmarks) saveBookmarks(next.bookmarks);
   }, []);
+
+  const clearPhone = useCallback(async () => {
+    session.current = null; sync.current = { owner: null, queue: [] }; deleting.current = false;
+    setUser(null); setExpired(false); commit(EMPTY);
+    await Promise.all([saveSession(null), saveSync(sync.current)]);
+  }, [commit]);
 
   const updateUser = useCallback((u: User) => {
     if (!session.current || JSON.stringify(u) === JSON.stringify(session.current.user)) return;
@@ -44,29 +51,35 @@ export function usePersonal() {
     if (!s) return Promise.resolve();
     clearTimeout(timer.current);
     running.current = (async () => {
-      let size = BATCH;
+      let size = BATCH; let accepted = false; const refused = new Set<string>();
       try {
         for (;;) {
-          const sent = sync.current.queue.slice(0, size);
+          const waiting = sync.current.queue.filter(o => !refused.has(o.id));
+          if (refused.size && (!waiting.length || refused.size > 2) && !accepted) throw new Error('Everything was refused'); // the server's fault, so keep it all
+          if (refused.size && !waiting.length) { sync.current.queue = sync.current.queue.filter(o => !refused.has(o.id)); refused.clear(); saveSync(sync.current); }
+          const sent = waiting.slice(0, size);
           const r = await api<{ state: ServerState; user?: User }>('POST', '/v1/me/sync', { token: s.token, body: { ops: sent } }).catch(e => {
-            // A batch the server will never take: send smaller ones, and drop a change that fails alone.
-            if (!(e instanceof ApiError) || ![400, 413].includes(e.status) || !sent.length) throw e;
+            // A batch the server won't take: send smaller ones. A change that fails alone is dropped once others get through.
+            if (!(e instanceof ApiError) || !['too_large', 'bad_request'].includes(e.code) || !sent.length) throw e;
             if (sent.length > 1) size = Math.ceil(sent.length / 2);
             return null;
           });
           if (session.current?.token !== s.token) return; // signed out while this was on its way
-          if (!r && sent.length > 1) continue;
+          if (!r) { if (sent.length === 1) { refused.add(sent[0].id); size = BATCH; } continue; }
+          if (sent.length) { accepted = true; size = Math.min(BATCH, size * 2); }
+          deleting.current = false;
           const ids = new Set(sent.map(o => o.id));
           sync.current.queue = sync.current.queue.filter(o => !ids.has(o.id));
           saveSync(sync.current);
           // Take the account's copy only once it includes everything done on this phone.
-          if (sync.current.queue.length || !r) continue;
+          if (sync.current.queue.length) continue;
           if (r.user) { updateUser(r.user); if (sync.current.owner !== r.user.id) { sync.current = { ...sync.current, owner: r.user.id, email: r.user.email }; saveSync(sync.current); } }
           commit({ read: r.state.read, tried: Object.fromEntries(r.state.tried.map(k => [k, true])), bookmarks: r.state.bookmarks });
           return;
         }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401 && session.current?.token === s.token) {
+          if (deleting.current) return await clearPhone(); // the deletion went through after all
           session.current = null; setUser(null); setExpired(true); await saveSession(null);
         } else {
           // The queue is safe on the phone. Try again shortly.
@@ -75,7 +88,7 @@ export function usePersonal() {
       } finally { running.current = null; }
     })();
     return running.current;
-  }, [commit, updateUser]);
+  }, [commit, clearPhone, updateUser]);
 
   // Signed in, changes to saved, read and tried items go to the account. If the sign-in has expired they wait for the
   // next one. What you open is recorded only while signed in, and only if you agreed.
@@ -105,11 +118,8 @@ export function usePersonal() {
     return () => { gone = true; sub.remove(); clearTimeout(timer.current); };
   }, [flush, record]);
 
-  const clearPhone = async () => {
-    session.current = null; sync.current = { owner: null, queue: [] };
-    setUser(null); setExpired(false); commit(EMPTY);
-    await Promise.all([saveSession(null), saveSync(sync.current)]);
-  };
+  // Someone else is signing in while this phone still holds changes the last account never got.
+  const wouldLose = (s: Session) => { const { owner, email = owner, queue } = sync.current; return !!owner && owner !== s.user.id && email !== s.user.email && queue.length > 0; };
 
   const signedIn = async (s: Session) => {
     const { owner, email = owner } = sync.current;
@@ -140,7 +150,13 @@ export function usePersonal() {
     if (t) api('POST', '/v1/me/logout', { token: t }).catch(() => {});
     return true;
   };
-  const deleteAccount = async () => { await api('DELETE', '/v1/me', { token: session.current?.token }); await clearPhone(); };
+  const deleteAccount = async () => {
+    try { await api('DELETE', '/v1/me', { token: session.current?.token }); } catch (e) {
+      // If an earlier try got no answer and now the account is unknown, that try worked.
+      if (!(deleting.current && e instanceof ApiError && e.status === 401)) { if (e instanceof ApiError && e.code === 'offline') deleting.current = true; throw e; }
+    }
+    await clearPhone();
+  };
   const setActivity = async (on: boolean) => {
     await flush(); // so nothing from before the choice is recorded, and no older answer lands after it
     updateUser((await api<{ user: User }>('POST', '/v1/me/activity', { token: session.current?.token, body: { on } })).user);
@@ -169,7 +185,7 @@ export function usePersonal() {
   return {
     ...data, ready, user, expired, savedKeys: useMemo(() => new Set(data.bookmarks.map(b => b.key)), [data.bookmarks]),
     token: () => session.current?.token || null, refresh: flush,
-    setRead, setTried, toggleSaved, signedIn, signOut, deleteAccount, updateUser, setActivity,
+    setRead, setTried, toggleSaved, wouldLose, signedIn, signOut, deleteAccount, updateUser, setActivity,
     logOpen: (item: Item) => record([itemOp('open_item', item)]), logDay: (day: string) => record([op('view_day', { day })]),
   };
 }

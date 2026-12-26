@@ -60,9 +60,10 @@ function Shell() {
   const refresh = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     const s = await fetchFeed();
-    setSt(s); setLoading(false); setRefreshing(false);
+    // With nothing saved on the phone, a failed fetch must not take away what's on screen.
+    setSt(cur => (s.feed || !cur.feed ? s : { ...cur, error: s.error })); setLoading(false); setRefreshing(false);
     const newest = s.feed?.days?.[0]?.date || null;
-    setDayId(cur => (!pinnedDay.current || !cur ? newest : cur));
+    setDayId(cur => (newest && (!pinnedDay.current || !cur) ? newest : cur));
   }, []);
 
   // Startup: cached copy first so the app opens instantly, then the network.
@@ -124,7 +125,7 @@ function Shell() {
   const open = (i: Item) => {
     me.logOpen(i);
     // A story with a summary opens in the app first. The rest go straight to their page.
-    const n = i.kind === 'story' && [...(day ? [day] : []), ...days, ...Object.values(past)].flatMap(d => d.news || []).find(x => x.summary && storyKey(x) === i.key);
+    const n = i.kind === 'story' && [...(day ? [day] : []), ...days, ...Object.values(past)].flatMap(d => d.news || []).filter(x => x.summary && storyKey(x) === i.key).sort((a, b) => +(b.title === i.title) - +(a.title === i.title))[0];
     if (n) setStory({ news: n, item: i }); else openLink(i.url);
   };
   const showDay = (id: string) => { pinnedDay.current = id !== latestId; setDayId(id); me.logDay(id); };

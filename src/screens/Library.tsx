@@ -85,7 +85,7 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
             </Pressable>
           ))}
         </ScrollView>
-        <TextInput value={q} onChangeText={setQ} placeholder={SEARCH[mode]} placeholderTextColor={c.muted} clearButtonMode="while-editing" autoCorrect={false} accessibilityLabel={SEARCH[mode]}
+        <TextInput maxFontSizeMultiplier={1.8} value={q} onChangeText={setQ} placeholder={SEARCH[mode]} placeholderTextColor={c.muted} clearButtonMode="while-editing" autoCorrect={false} accessibilityLabel={SEARCH[mode]}
           style={{ marginTop: space.s3, marginHorizontal: space.s3, minHeight: 44, borderRadius: radius.control, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, paddingHorizontal: space.s3, color: c.ink, fontFamily: font.regular, fontSize: 16 }} />
       </View>
       <FlatList key={mode} data={list} keyExtractor={r => r.k} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.s3, paddingBottom: space.s5 }}
@@ -99,14 +99,17 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
         ListFooterComponent={mode === 'days' && more && (older.length > 0 || err) ? <View style={{ paddingTop: space.s3 }}><Button kind="secondary" title={loading ? 'Loading…' : err ? 'Try again' : 'Show older days'} disabled={loading} onPress={loadOlder} /></View> : undefined}
         renderItem={({ item: r, index }) => {
           const it = r.item; const link = !!it && !!safeUrl(it.url);
+          const text = (<>
+            <T size={13} color={c.muted}>{r.label}</T>
+            <T w="semi" size={17} lines={mode === 'saved' ? 3 : undefined}>{r.title}</T>
+            {r.body ? <T size={15} color={c.body} style={{ marginTop: 2 }}>{r.body}</T> : null}
+            {r.extra ? <T size={14} color={c.muted} style={{ marginTop: space.s1, fontStyle: mode === 'words' ? 'italic' : 'normal' }}>{r.extra}</T> : null}
+          </>);
           return (
             <View style={{ paddingVertical: space.s3, borderTopWidth: index ? 1 : 0, borderTopColor: c.line, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <Pressable disabled={!link && !r.day} onPress={() => (r.day ? openDay(r.day) : open(it!))} accessibilityRole={link ? 'link' : r.day ? 'button' : undefined} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>
-                <T size={13} color={c.muted}>{r.label}</T>
-                <T w="semi" size={17} lines={mode === 'saved' ? 3 : undefined}>{r.title}</T>
-                {r.body ? <T size={15} color={c.body} style={{ marginTop: 2 }}>{r.body}</T> : null}
-                {r.extra ? <T size={14} color={c.muted} style={{ marginTop: space.s1, fontStyle: mode === 'words' ? 'italic' : 'normal' }}>{r.extra}</T> : null}
-              </Pressable>
+              {/* Not pressable when there's nothing to open, or VoiceOver calls the entry "dimmed". */}
+              {link || r.day ? <Pressable onPress={() => (r.day ? openDay(r.day) : open(it!))} accessibilityRole={link ? 'link' : 'button'} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>{text}</Pressable>
+                : <View accessible style={{ flex: 1 }}>{text}</View>}
               {it ? <SaveButton on={savedKeys.has(it.key)} onPress={() => toggleSaved(it)} title={r.title} /> : opening && opening === r.day ? <ActivityIndicator color={c.muted} /> : null}
             </View>
           );
