@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Apple from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
@@ -20,10 +21,11 @@ export async function saveSession(s: Session | null) {
   return s ? SecureStore.setItemAsync(KEY, JSON.stringify(s), { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }) : SecureStore.deleteItemAsync(KEY);
 }
 
-export type ServerConfig = { google: boolean; emailCodes: boolean };
+export type ServerConfig = { google: boolean; apple?: boolean; emailCodes: boolean };
 export const serverConfig = () => api<ServerConfig>('GET', '/v1/config');
 export const register = (email: string, password: string, name: string) => api<Session>('POST', '/v1/auth/register', { body: { email, password, name } });
 export const login = (email: string, password: string) => api<Session>('POST', '/v1/auth/login', { body: { email, password } });
+export const logout = (token: string) => api('POST', '/v1/me/logout', { token }).catch(() => {});
 export const forgot = (email: string) => api('POST', '/v1/auth/forgot', { body: { email } });
 export const reset = (email: string, code: string, password: string) => api<Session>('POST', '/v1/auth/reset', { body: { email, code, password } });
 export const sendVerify = (token: string) => api('POST', '/v1/me/verify/send', { token });
@@ -47,4 +49,19 @@ export async function googleSignIn(): Promise<Session | null> {
   if (q.error === 'cancelled') return null;
   if (typeof q.code !== 'string') throw new Error(GOOGLE_ERRORS[String(q.error)] || GOOGLE_ERRORS.google_failed);
   return api<Session>('POST', '/v1/auth/google/exchange', { body: { code: q.code, verifier } });
+}
+
+// Shows Apple's own sheet. The server hands out a one-time nonce, which Apple signs into its answer, so a
+// copied answer can't be used again. Apple shares the name only the first time. Returns null if cancelled.
+export async function appleSignIn(): Promise<Session | null> {
+  const { state, nonce } = await api<{ state: string; nonce: string }>('POST', '/v1/auth/apple/start');
+  let a: Apple.AppleAuthenticationCredential;
+  try {
+    a = await Apple.signInAsync({ nonce, requestedScopes: [Apple.AppleAuthenticationScope.FULL_NAME, Apple.AppleAuthenticationScope.EMAIL] });
+  } catch (e: any) {
+    if (e?.code === 'ERR_REQUEST_CANCELED') return null;
+    throw new Error("Apple sign-in didn't finish. Please try again.");
+  }
+  const name = [a.fullName?.givenName, a.fullName?.familyName].filter(Boolean).join(' ');
+  return api<Session>('POST', '/v1/auth/apple', { body: { state, identityToken: a.identityToken, authorizationCode: a.authorizationCode, name } });
 }

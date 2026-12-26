@@ -26,26 +26,27 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
   const [q, setQ] = useState('');
   const [older, setOlder] = useState<PastDay[]>([]);
   const [more, setMore] = useState(!!API_URL);
-  const [busy, setBusy] = useState<string | null>(null); // 'list', or the day being opened
+  const [loading, setLoading] = useState(false); // the list of older days
+  const [opening, setOpening] = useState<string | null>(null); // the day being opened
   const [err, setErr] = useState('');
   const { bookmarks, tried, savedKeys, toggleSaved } = me;
 
   const loadOlder = useCallback(async () => {
-    setBusy('list'); setErr('');
+    setLoading(true); setErr('');
     try {
       const last = older[older.length - 1]?.date;
       const { days } = await api<{ days: PastDay[] }>('GET', `/v1/days${last ? `?before=${last}` : ''}`);
       setOlder(o => [...o, ...days]); setMore(days.length === PAGE);
     } catch (e) { setErr(messageOf(e)); }
-    setBusy(null);
+    setLoading(false);
   }, [older]);
   useEffect(() => { if (mode === 'days' && API_URL && !older.length) loadOlder(); }, [mode]);
 
   const openDay = async (day: string) => {
-    if (busy) return;
-    setBusy(day); setErr('');
+    if (opening) return;
+    setOpening(day); setErr('');
     const e = await openPast(day);
-    if (e) { setErr(e); setBusy(null); } // on success this screen is gone
+    if (e) { setErr(e); setOpening(null); } // on success this screen is gone
   };
 
   const saved: Row[] = useMemo(() => bookmarks.map(b => {
@@ -66,9 +67,9 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
   const all = { saved, days, words, tips }[mode];
   const s = q.trim().toLowerCase();
   const list = all.filter(r => !s || `${r.title} ${r.body || ''} ${r.label}`.toLowerCase().includes(s));
-  const empty = all.length ? 'No match. Try a shorter word.' : {
+  const empty = all.length ? (mode === 'days' && more ? 'No match in the days loaded so far.' : 'No match. Try a shorter word.') : {
     saved: 'Nothing saved yet. Tap Save on any story, video or tip and it will wait for you here.',
-    days: busy ? 'Getting past briefings…' : 'Past briefings show up here.',
+    days: loading ? 'Getting past briefings…' : 'Past briefings show up here.',
     words: 'The library fills up as the morning refresh adds more.', tips: 'The library fills up as the morning refresh adds more.',
   }[mode];
 
@@ -84,7 +85,7 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
             </Pressable>
           ))}
         </ScrollView>
-        <TextInput value={q} onChangeText={setQ} placeholder={SEARCH[mode]} placeholderTextColor={c.muted} clearButtonMode="while-editing" autoCorrect={false} accessibilityLabel={SEARCH[mode]}
+        <TextInput maxFontSizeMultiplier={1.8} value={q} onChangeText={setQ} placeholder={SEARCH[mode]} placeholderTextColor={c.muted} clearButtonMode="while-editing" autoCorrect={false} accessibilityLabel={SEARCH[mode]}
           style={{ marginTop: space.s3, marginHorizontal: space.s3, minHeight: 44, borderRadius: radius.control, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, paddingHorizontal: space.s3, color: c.ink, fontFamily: font.regular, fontSize: 16 }} />
       </View>
       <FlatList key={mode} data={list} keyExtractor={r => r.k} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.s3, paddingBottom: space.s5 }}
@@ -95,18 +96,21 @@ export default function Library({ feed, me, open, openPast, onSignIn }: {
           )}
         </>}
         ListEmptyComponent={<Empty>{empty}</Empty>}
-        ListFooterComponent={mode === 'days' && more && !s && (older.length > 0 || err) ? <View style={{ paddingTop: space.s3 }}><Button kind="secondary" title={busy === 'list' ? 'Loading…' : err ? 'Try again' : 'Show older days'} disabled={!!busy} onPress={loadOlder} /></View> : undefined}
+        ListFooterComponent={mode === 'days' && more && (older.length > 0 || err) ? <View style={{ paddingTop: space.s3 }}><Button kind="secondary" title={loading ? 'Loading…' : err ? 'Try again' : 'Show older days'} disabled={loading} onPress={loadOlder} /></View> : undefined}
         renderItem={({ item: r, index }) => {
           const it = r.item; const link = !!it && !!safeUrl(it.url);
+          const text = (<>
+            <T size={13} color={c.muted}>{r.label}</T>
+            <T w="semi" size={17} lines={mode === 'saved' ? 3 : undefined}>{r.title}</T>
+            {r.body ? <T size={15} color={c.body} style={{ marginTop: 2 }}>{r.body}</T> : null}
+            {r.extra ? <T size={14} color={c.muted} style={{ marginTop: space.s1, fontStyle: mode === 'words' ? 'italic' : 'normal' }}>{r.extra}</T> : null}
+          </>);
           return (
             <View style={{ paddingVertical: space.s3, borderTopWidth: index ? 1 : 0, borderTopColor: c.line, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <Pressable disabled={!link && !r.day} onPress={() => (r.day ? openDay(r.day) : open(it!))} accessibilityRole={link ? 'link' : r.day ? 'button' : undefined} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>
-                <T size={13} color={c.muted}>{r.label}</T>
-                <T w="semi" size={17} lines={mode === 'saved' ? 3 : undefined}>{r.title}</T>
-                {r.body ? <T size={15} color={c.body} style={{ marginTop: 2 }}>{r.body}</T> : null}
-                {r.extra ? <T size={14} color={c.muted} style={{ marginTop: space.s1, fontStyle: mode === 'words' ? 'italic' : 'normal' }}>{r.extra}</T> : null}
-              </Pressable>
-              {it ? <SaveButton on={savedKeys.has(it.key)} onPress={() => toggleSaved(it)} title={r.title} /> : busy === r.day ? <ActivityIndicator color={c.muted} /> : null}
+              {/* Not pressable when there's nothing to open, or VoiceOver calls the entry "dimmed". */}
+              {link || r.day ? <Pressable onPress={() => (r.day ? openDay(r.day) : open(it!))} accessibilityRole={link ? 'link' : 'button'} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.6 : 1 })}>{text}</Pressable>
+                : <View accessible style={{ flex: 1 }}>{text}</View>}
+              {it ? <SaveButton on={savedKeys.has(it.key)} onPress={() => toggleSaved(it)} title={r.title} /> : opening && opening === r.day ? <ActivityIndicator color={c.muted} /> : null}
             </View>
           );
         }} />

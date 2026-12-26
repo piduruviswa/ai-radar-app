@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, beforeEach, test } from 'node:test';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { decodeProtectedHeader, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from 'jose';
+import { appleFromEnv } from '../src/apple.ts';
 import { createApp, redirectAllowed, removeExpired } from '../src/app.ts';
 import { connect, tx, type Db } from '../src/db.ts';
-import { feedSyncer, storeFeed } from '../src/feed.ts';
+import { feedSyncer, isDay, storeFeed } from '../src/feed.ts';
 import { migrate } from '../src/migrate.ts';
-import { parseOp } from '../src/sync.ts';
+import { KEEP, parseOp } from '../src/sync.ts';
 
 // Wipes the database it points at, so it refuses anything that isn't local.
 const URL_ = process.env.TEST_DATABASE_URL || 'postgresql://root@127.0.0.1:26257/test?sslmode=disable';
@@ -22,16 +24,29 @@ let mails: { to: string; text: string }[] = [];
 // What the stand-in Google returns next.
 let person = { sub: 'g1', email: 'ann@example.com', email_verified: true, name: 'Ann' };
 let nonce = ''; let tokenOverrides: Record<string, unknown> = {}; let signer: 'good' | 'bad' = 'good';
+// The stand-in Apple, on the same port.
+let teamKey = ''; let appleCalls: { path: string; form: Record<string, string> }[] = []; let appleDown = false;
+let appleToken: (claims?: object, key?: 'good' | 'bad') => Promise<string>;
 
 before(async () => {
   db = connect(URL_);
   await migrate(db);
   const good = await generateKeyPair('RS256'); const bad = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(good.publicKey)), kid: 'k', alg: 'RS256' };
+  const team = await generateKeyPair('ES256', { extractable: true }); teamKey = await exportPKCS8(team.privateKey);
+  appleToken = (claims = {}, key = 'good') => new SignJWT({ iss: 'https://appleid.apple.com', aud: 'app.test', sub: 'a1', email: 'ann@example.com', email_verified: 'true', exp: Math.floor(Date.now() / 1000) + 300, ...claims })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k' }).setIssuedAt().sign((key === 'good' ? good : bad).privateKey);
   google = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/certs') return res.end(JSON.stringify({ keys: [jwk] }));
     let b = ''; for await (const x of req) b += x;
+    if (req.url!.startsWith('/apple')) {
+      const form = Object.fromEntries(new URLSearchParams(b)); appleCalls.push({ path: req.url!, form });
+      const secret = await jwtVerify(form.client_secret, team.publicKey, { issuer: 'TEAM', audience: 'https://appleid.apple.com', subject: 'app.test' }).catch(() => null);
+      if (!secret || decodeProtectedHeader(form.client_secret).kid !== 'KEY' || form.client_id !== 'app.test') { res.statusCode = 400; return res.end('{"error":"invalid_client"}'); }
+      if (appleDown) { res.statusCode = 500; return res.end('{}'); }
+      return res.end(req.url === '/apple/token' ? JSON.stringify({ refresh_token: 'apple-refresh-secret', id_token: 'x', access_token: 'y' }) : '');
+    }
     if (new URLSearchParams(b).get('client_secret') !== 'shh') { res.statusCode = 401; return res.end('{}'); }
     const id_token = await new SignJWT({ ...person, nonce, iss: 'https://accounts.google.com', aud: 'client', ...tokenOverrides })
       .setProtectedHeader({ alg: 'RS256', kid: 'k' }).setIssuedAt().setExpirationTime('5m').sign((signer === 'good' ? good : bad).privateKey);
@@ -45,11 +60,13 @@ after(async () => { google.close(); google.closeAllConnections(); await db.end()
 const make = (over: object = {}) => createApp({
   db, publicUrl: 'https://api.test', appRedirects: ['airadar://'], supportEmail: 'help@example.com', syncFeed: async () => {},
   mail: async (to, _s, text) => { mails.push({ to, text }); },
-  google: { clientId: 'client', clientSecret: 'shh', authUrl: 'https://accounts.google.com/auth', tokenUrl: `${base}/token`, jwksUrl: `${base}/certs` }, ...over,
+  google: { clientId: 'client', clientSecret: 'shh', authUrl: 'https://accounts.google.com/auth', tokenUrl: `${base}/token`, jwksUrl: `${base}/certs` },
+  apple: { clientId: 'app.test', teamId: 'TEAM', keyId: 'KEY', privateKey: teamKey, tokenSecret: 'a server secret', tokenUrl: `${base}/apple/token`, revokeUrl: `${base}/apple/revoke`, jwksUrl: `${base}/certs` },
+  clientIpHeader: '', ...over,
 });
 beforeEach(async () => {
   for (const t of TABLES) await db.query(`DELETE FROM ${t}`);
-  mails = []; tokenOverrides = {}; signer = 'good'; person = { sub: 'g1', email: 'ann@example.com', email_verified: true, name: 'Ann' };
+  mails = []; appleCalls = []; appleDown = false; tokenOverrides = {}; signer = 'good'; person = { sub: 'g1', email: 'ann@example.com', email_verified: true, name: 'Ann' };
   app = make();
 });
 
@@ -59,6 +76,7 @@ async function call(method: string, path: string, o: { token?: string; body?: un
 }
 const register = async (email = 'ann@example.com', password = 'correct horse') => (await call('POST', '/v1/auth/register', { body: { email, password, name: 'Ann' } })).json;
 const code = () => /Enter (\d{6})/.exec(mails.at(-1)!.text)![1];
+const agree = (token: string, on = true) => call('POST', '/v1/me/activity', { token, body: { on } });
 const settle = () => new Promise(r => setTimeout(r, 100));
 const op = (type: string, more: object = {}) => ({ id: randomUUID(), type, at: new Date().toISOString(), ...more });
 const count = async (t: string) => (await db.query(`SELECT count(*)::INT AS n FROM ${t}`)).rows[0].n;
@@ -80,7 +98,7 @@ async function googleSignIn(o: { verifier?: string; redeemWith?: string } = {}) 
 
 test('register, sign in, sign out', async () => {
   const r = await register(' Ann@Example.com ');
-  assert.deepEqual(r.user, { email: 'ann@example.com', name: 'Ann', emailVerified: false });
+  assert.deepEqual({ ...r.user, id: 0 }, { id: 0, email: 'ann@example.com', name: 'Ann', emailVerified: false, activity: false });
   const again = await call('POST', '/v1/auth/register', { body: { email: 'ANN@example.com', password: 'something else' } });
   assert.equal(again.status, 409);
   const login = await call('POST', '/v1/auth/login', { body: { email: 'ann@example.com', password: 'correct horse' } });
@@ -155,11 +173,13 @@ test('reset a forgotten password', async () => {
 });
 
 test('without mail or Google set up, accounts still work and say what is off', async () => {
-  const a = make({ mail: null, google: null });
-  assert.deepEqual((await call('GET', '/v1/config', { app: a })).json, { google: false, emailCodes: false });
+  const a = make({ mail: null, google: null, apple: null });
+  assert.deepEqual((await call('GET', '/v1/config', { app: a })).json, { google: false, apple: false, emailCodes: false });
   assert.equal((await call('POST', '/v1/auth/register', { app: a, body: { email: 'c@example.com', password: 'longenough' } })).status, 201);
   assert.equal((await call('POST', '/v1/auth/forgot', { app: a, body: { email: 'c@example.com' } })).status, 503);
   assert.equal((await call('GET', '/v1/auth/google/start', { app: a })).status, 503);
+  assert.equal((await call('POST', '/v1/auth/apple/start', { app: a })).status, 503);
+  assert.equal((await call('POST', '/v1/auth/apple', { app: a, body: {} })).status, 503);
 });
 
 test('a failing mail service does not break registration', async () => {
@@ -169,7 +189,7 @@ test('a failing mail service does not break registration', async () => {
 
 test('Google sign-in makes an account, then finds it again even if the email changes', async () => {
   const a = await googleSignIn();
-  assert.equal(a.r!.status, 200); assert.deepEqual(a.r!.json.user, { email: 'ann@example.com', name: 'Ann', emailVerified: true });
+  assert.equal(a.r!.status, 200); assert.deepEqual({ ...a.r!.json.user, id: 0 }, { id: 0, email: 'ann@example.com', name: 'Ann', emailVerified: true, activity: false });
   person = { ...person, email: 'ann.new@example.com' };
   const b = await googleSignIn();
   assert.equal(b.r!.json.user.email, 'ann@example.com');
@@ -213,7 +233,7 @@ test('redirect rules', () => {
 });
 
 test('sync saves bookmarks, reads and tips, and logs activity once', async () => {
-  const { token } = await register();
+  const { token } = await register(); await agree(token);
   const ops = [op('open_app'), op('view_day', { day: '2026-12-25' }), op('open_item', { key: 'https://a.b/1', kind: 'story', title: 'One', day: '2026-12-25' }),
     op('read', { day: '2026-12-25', key: 'https://a.b/1', on: true }), op('tried', { key: 'tip-1', on: true }),
     op('bookmark', { key: 'https://a.b/1', kind: 'story', title: 'It’s "One" 🎉', url: 'https://a.b/1', source: 'Axios', day: '2026-12-25', on: true })];
@@ -251,7 +271,7 @@ test('people only see their own data, and can delete all of it', async () => {
   const ann = await register(); const bob = await register('bob@example.com');
   await googleSignIn();
   const annToken = (await googleSignIn()).r!.json.token;
-  const id = randomUUID();
+  const id = randomUUID(); await agree(annToken); await agree(bob.token);
   for (const t of [annToken, bob.token]) await call('POST', '/v1/me/sync', { token: t, body: { ops: [{ ...op('bookmark', { key: 'k', kind: 'tip', title: 'T', on: true }), id }, op('read', { key: 'k', day: '2026-12-25', on: true }), op('tried', { key: 'k', on: true })] } });
   assert.equal(await count('activity_events'), 6, 'same event id from two people is two events');
   await call('POST', '/v1/auth/forgot', { body: { email: 'ann@example.com' } }); await settle();
@@ -317,8 +337,162 @@ test('a transaction that lost a race is retried', async () => {
 });
 
 test('privacy page and errors stay tidy', async () => {
-  const p = await app.request('/privacy'); assert.equal(p.status, 200); assert.match(await p.text(), /help@example\.com/);
+  const p = await app.request('/privacy'); assert.equal(p.status, 200);
+  const page = await p.text(); assert.match(page, /help@example\.com/); assert.ok(!/\*\*|\]\(|^#/m.test(page), 'all Markdown is rendered');
+  assert.match(page, /<h2>Contact<\/h2>/); assert.match(page, /<a href="https:\/\/github\.com\/[^"]+\/issues">/);
+  assert.equal(await readFile(new URL('../PRIVACY.md', import.meta.url), 'utf8'), await readFile(new URL('../../PRIVACY.md', import.meta.url), 'utf8'), 'copy PRIVACY.md to server/PRIVACY.md');
   const broken = make({ db: { query: async () => { throw new Error('password=hunter2'); } } as any });
   const e = await call('GET', '/healthz', { app: broken });
   assert.equal(e.status, 500); assert.ok(!JSON.stringify(e.json).includes('hunter2'));
+});
+
+async function appleSignIn(o: { claims?: object; key?: 'good' | 'bad'; name?: string; state?: string } = {}) {
+  const st = (await call('POST', '/v1/auth/apple/start')).json;
+  assert.equal(st.nonce, s256(st.state));
+  const identityToken = await appleToken({ nonce: st.nonce, ...o.claims }, o.key);
+  const body = { state: o.state ?? st.state, identityToken, authorizationCode: 'one-time', name: o.name };
+  return { ...(await call('POST', '/v1/auth/apple', { body })), body };
+}
+
+test('Apple sign-in makes an account, keeps the first name, and works later without name or email', async () => {
+  const a = await appleSignIn({ name: 'Ann Apple', claims: { email: 'x1y2@privaterelay.appleid.com', is_private_email: 'true' } });
+  assert.equal(a.status, 200); assert.equal(a.headers.get('cache-control'), 'no-store');
+  assert.deepEqual({ ...a.json.user, id: 0 }, { id: 0, email: 'x1y2@privaterelay.appleid.com', name: 'Ann Apple', emailVerified: true, activity: false });
+  const b = await appleSignIn({ claims: { email: undefined, email_verified: undefined } });
+  assert.equal(b.json.user.id, a.json.user.id); assert.equal(b.json.user.name, 'Ann Apple'); assert.equal(await count('users'), 1);
+  assert.equal(appleCalls[0].form.grant_type, 'authorization_code'); assert.equal(appleCalls[0].form.code, 'one-time');
+  assert.ok(!JSON.stringify((await db.query('SELECT * FROM identities')).rows).includes('apple-refresh-secret'), 'the refresh token is encrypted');
+});
+
+test('Apple joins a confirmed account, and takes over an unconfirmed one', async () => {
+  const { token } = await register(); await call('POST', '/v1/me/verify', { token, body: { code: code() } });
+  assert.equal((await appleSignIn()).status, 200); assert.equal(await count('users'), 1);
+  assert.equal((await call('GET', '/v1/me', { token })).status, 200);
+  const squatter = await register('eve@example.com', 'squatter pass');
+  await agree(squatter.token); await call('POST', '/v1/me/sync', { token: squatter.token, body: { ops: [op('open_app')] } }); assert.equal(await count('activity_events'), 1);
+  assert.equal((await appleSignIn({ claims: { sub: 'a2', email: 'eve@example.com' } })).status, 200);
+  assert.equal(await count('activity_events'), 0); assert.equal((await db.query("SELECT activity FROM users WHERE email = 'eve@example.com'")).rows[0].activity, false);
+  assert.equal((await call('GET', '/v1/me', { token: squatter.token })).status, 401);
+  assert.equal((await call('POST', '/v1/auth/login', { body: { email: 'eve@example.com', password: 'squatter pass' } })).status, 401);
+});
+
+test('Apple sign-in refuses tampering', async () => {
+  const good = await appleSignIn(); assert.equal(good.status, 200);
+  assert.equal((await call('POST', '/v1/auth/apple', { body: good.body })).status, 400, 'a sign-in works once');
+  assert.equal((await appleSignIn({ state: 'x'.repeat(43) })).status, 400, 'made-up state');
+  for (const [what, o] of Object.entries({
+    'other app': { claims: { aud: 'other.app' } }, 'other issuer': { claims: { iss: 'https://evil.example' } }, 'other nonce': { claims: { nonce: 'other' } },
+    'no nonce': { claims: { nonce: undefined } }, expired: { claims: { exp: 1 } }, 'wrong key': { key: 'bad' as const },
+  })) assert.equal((await appleSignIn(o)).status, 502, what);
+  assert.equal((await appleSignIn({ claims: { sub: 'new', email: 'n@example.com', email_verified: 'false' } })).json.error, 'apple_no_email');
+  assert.equal((await appleSignIn({ claims: { sub: 'new', email: undefined } })).json.error, 'apple_no_email');
+  const g = await call('POST', '/v1/auth/apple/start');
+  assert.equal((await app.request(`/v1/auth/google/callback?state=${g.json.state}&code=abc`)).status, 400, "an Apple state can't be used for Google");
+  appleDown = true; assert.equal((await appleSignIn()).status, 502);
+  assert.equal(await count('users'), 1);
+});
+
+test('deleting an Apple account revokes it at Apple, and works when Apple is down', async (t) => {
+  const a = (await appleSignIn()).json;
+  assert.equal((await call('DELETE', '/v1/me', { token: a.token })).status, 200);
+  const rev = appleCalls.filter(c => c.path === '/apple/revoke');
+  assert.equal(rev.length, 1); assert.equal(rev[0].form.token, 'apple-refresh-secret'); assert.equal(rev[0].form.token_type_hint, 'refresh_token');
+  const b = (await appleSignIn()).json; const log = t.mock.method(console, 'error', () => {});
+  appleDown = true; assert.equal((await call('DELETE', '/v1/me', { token: b.token })).status, 200);
+  assert.equal(await count('users'), 0); assert.equal(await count('identities'), 0);
+  const said = JSON.stringify(log.mock.calls.map(c => c.arguments));
+  assert.match(said, /apple revoke failed.*HTTP 500/); assert.ok(!/ann@|apple-refresh|a1"/.test(said));
+});
+
+test('Apple settings: all or nothing, and one-line keys', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(appleFromEnv({ TOKEN_SECRET: 's' }), null); assert.equal(warn.mock.callCount(), 0);
+  assert.equal(appleFromEnv({ APPLE_TEAM_ID: 'T', TOKEN_SECRET: 's' }), null); assert.match(String(warn.mock.calls[0].arguments[0]), /APPLE_CLIENT_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY/);
+  assert.equal(appleFromEnv({ APPLE_CLIENT_ID: 'a', APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'a\\nb', TOKEN_SECRET: 's' })!.privateKey, 'a\nb');
+});
+
+test('nothing is recorded without consent, and withdrawing it deletes the record', async () => {
+  const { token, user } = await register(); assert.equal(user.activity, false);
+  const ops = () => [op('open_app'), op('view_day', { day: '2026-12-25' }), op('open_item', { key: 'k' }), op('read', { day: '2026-12-25', key: 'k', on: true }), op('tried', { key: 't', on: true }), op('bookmark', { key: 'k', kind: 'story', title: 'T', on: true })];
+  const send = () => call('POST', '/v1/me/sync', { token, body: { ops: ops() } });
+  const a = await send();
+  assert.equal(await count('activity_events'), 0); assert.equal(a.json.user.activity, false);
+  assert.equal(a.json.state.bookmarks.length, 1); assert.deepEqual(a.json.state.tried, ['t']); assert.deepEqual(a.json.state.read, { '2026-12-25': ['k'] });
+  assert.equal((await agree(token)).json.user.activity, true);
+  assert.equal((await send()).json.user.activity, true); assert.equal(await count('activity_events'), 6);
+  assert.equal((await agree(token, false)).json.user.activity, false); assert.equal(await count('activity_events'), 0);
+  await send(); assert.equal(await count('activity_events'), 0); assert.equal((await call('GET', '/v1/me/state', { token })).json.bookmarks.length, 1);
+  for (const on of [undefined, 'yes', 1]) assert.equal((await call('POST', '/v1/me/activity', { token, body: { on } })).status, 400);
+  assert.equal((await call('POST', '/v1/me/activity', { body: { on: true } })).status, 401);
+});
+
+test('changes made before agreeing are never recorded, however late they arrive', async () => {
+  const { token } = await register();
+  const late = [op('open_app'), op('bookmark', { key: 'k', kind: 'story', title: 'T', on: true })]; await settle();
+  await agree(token); const r = await call('POST', '/v1/me/sync', { token, body: { ops: [...late, op('open_app')] } });
+  assert.equal(await count('activity_events'), 1); assert.equal(r.json.state.bookmarks.length, 1);
+  const off = op('open_app', { at: new Date().toISOString() }); await settle();
+  await agree(token, false); await settle(); await agree(token);
+  await call('POST', '/v1/me/sync', { token, body: { ops: [off] } }); assert.equal(await count('activity_events'), 0);
+});
+
+test('old activity, and activity nobody agreed to, is cleaned up', async () => {
+  const a = await register(); await agree(a.token);
+  await call('POST', '/v1/me/sync', { token: a.token, body: { ops: [op('open_app'), op('open_app', { at: '2021-01-01T00:00:00Z' })] } });
+  await removeExpired(db); assert.equal(await count('activity_events'), 1);
+  await db.query('UPDATE users SET activity = false'); await removeExpired(db); assert.equal(await count('activity_events'), 0);
+});
+
+test('half an emoji or an impossible day never blocks a batch', async () => {
+  const { token } = await register();
+  const b = (title: string) => op('bookmark', { key: title, kind: 'post', title, source: title, on: true });
+  const r = await call('POST', '/v1/me/sync', { token, body: { ops: [b('a'.repeat(499) + '\u{1F600}'), b('half \ud83d'), op('read', { day: '0000-01-01', key: 'k', on: true }), b('fine')] } });
+  assert.equal(r.status, 200); assert.equal(r.json.accepted, 3); assert.equal(r.json.state.bookmarks.length, 3);
+  assert.ok(!isDay('0000-01-01')); assert.equal((await call('GET', '/v1/days/0000-01-01')).status, 400);
+});
+
+test('one account cannot fill the database', async () => {
+  const { token, user } = await register(); await agree(token);
+  await db.query(`INSERT INTO activity_events (user_id, id, type, occurred_at) SELECT $1, gen_random_uuid(), 'open_app', '2026-01-01' FROM generate_series(1, $2::INT)`, [user.id, KEEP.activity]);
+  await db.query(`INSERT INTO bookmarks (user_id, item_key, kind, title, saved, updated_at) SELECT $1, 'old' || i::TEXT, 'story', 'T', i <> 7, '2026-01-01' FROM generate_series(1, $2::INT) AS g(i)`, [user.id, KEEP.bookmarks]);
+  const r = await call('POST', '/v1/me/sync', { token, body: { ops: [op('open_app'), op('bookmark', { key: 'new', kind: 'story', title: 'N', on: true })] } });
+  assert.equal(await count('activity_events'), KEEP.activity); assert.equal(await count('bookmarks'), KEEP.bookmarks);
+  assert.equal(r.json.state.bookmarks[0].key, 'new'); assert.equal(r.json.state.bookmarks.length, KEEP.bookmarks, 'the removed one went first');
+  await db.query(`UPDATE rate_limits SET hits = 300`); await db.query(`INSERT INTO rate_limits (key, hits, resets_at) VALUES ($1, 300, now() + INTERVAL '5 minutes') ON CONFLICT (key) DO UPDATE SET hits = 300`, [s256(`sync:${user.id}`)]);
+  assert.equal((await call('POST', '/v1/me/sync', { token, body: { ops: [] } })).status, 429);
+});
+
+test('limits use the connection address, or only the header the host is trusted to set', async () => {
+  const signUps = async (a: typeof app, header: string, ip: string) => {
+    let ok = 0;
+    for (let i = 0; i < 22; i++) {
+      const res = await a.request('/v1/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json', [header]: `10.0.0.${i}` }, body: JSON.stringify({ email: `${randomUUID()}@example.com`, password: 'longenough' }) }, { incoming: { socket: { remoteAddress: ip } } });
+      if (res.status === 201) ok++;
+    }
+    return ok;
+  };
+  assert.equal(await signUps(app, 'X-Forwarded-For', '1.1.1.1'), 20); assert.equal(await signUps(app, 'CF-Connecting-IP', '2.2.2.2'), 20);
+  const trusted = make({ clientIpHeader: 'cf-connecting-ip' });
+  assert.equal(await signUps(trusted, 'X-Forwarded-For', '3.3.3.3'), 20); assert.equal(await signUps(trusted, 'CF-Connecting-IP', '4.4.4.4'), 22);
+});
+
+test('a reset lifts the lock from wrong guesses', async () => {
+  await register();
+  for (let i = 0; i < 11; i++) await call('POST', '/v1/auth/login', { body: { email: 'ann@example.com', password: 'wrong' } });
+  await call('POST', '/v1/auth/forgot', { body: { email: 'ann@example.com' } }); await settle();
+  await call('POST', '/v1/auth/reset', { body: { email: 'ann@example.com', code: code(), password: 'brand new pass' } });
+  assert.equal((await call('POST', '/v1/auth/login', { body: { email: 'ann@example.com', password: 'brand new pass' } })).status, 200);
+});
+
+test('server logs never quote what a person saved', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const e = Object.assign(new Error('bad value "my private title" ann@example.com'), { detail: 'my private title' });
+  const broken = make({ db: { query: async () => { throw e; } } as any });
+  assert.equal((await call('GET', '/healthz', { app: broken })).status, 500);
+  const said = JSON.stringify(log.mock.calls.map(c => c.arguments)); assert.match(said, /healthz failed/); assert.ok(!/private title|ann@/.test(said), said);
+});
+
+test('migrations can run twice', async () => {
+  assert.deepEqual(await migrate(db), []);
+  await db.query("DELETE FROM schema_migrations WHERE name LIKE '002%'"); assert.deepEqual(await migrate(db), ['002_apple_and_consent.sql']);
 });

@@ -3,7 +3,7 @@ name: Publish update
 on:
   push:
     branches: ['main']
-    paths: ['src/**', 'assets/**', 'app.json', 'package.json', 'index.ts']
+    paths: ['src/**', 'assets/**', 'app.json', 'app.config.js', 'package.json', 'index.ts']
 
 jobs:
   publish:

@@ -2,7 +2,7 @@
   "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
   "build": {
     "simulator": { "developmentClient": false, "ios": { "simulator": true }, "env": { "EXPO_PUBLIC_USE_SAMPLE": "0" } },
-    "production": { "autoIncrement": true }
+    "production": { "autoIncrement": true, "channel": "production", "environment": "production", "env": { "APP_RELEASE": "store" } }
   },
   "submit": { "production": {} }
 }

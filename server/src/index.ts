@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import { appleFromEnv } from './apple.ts';
 import { createApp, removeExpired } from './app.ts';
 import { connect } from './db.ts';
 import { feedSyncer } from './feed.ts';
@@ -13,6 +14,7 @@ const syncFeed = feedSyncer(db, env.FEED_URL || 'https://raw.githubusercontent.c
 const app = createApp({
   db, publicUrl, syncFeed,
   appRedirects: (env.APP_REDIRECTS || 'airadar://').split(',').filter(Boolean),
+  clientIpHeader: env.CLIENT_IP_HEADER || '',
   supportEmail: env.SUPPORT_EMAIL || '',
   mail: env.RESEND_API_KEY && env.MAIL_FROM ? resendMailer(env.RESEND_API_KEY, env.MAIL_FROM) : null,
   google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {
@@ -20,6 +22,7 @@ const app = createApp({
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
     jwksUrl: 'https://www.googleapis.com/oauth2/v3/certs',
   } : null,
+  apple: appleFromEnv(env),
 });
 
 const server = serve({ fetch: app.fetch, port }, () => console.log(`AI Radar server on ${publicUrl} (port ${port})`));

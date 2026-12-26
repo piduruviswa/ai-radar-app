@@ -1,6 +1,8 @@
 import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Section, T } from '../components/ui';
+import { Button, Card, Section, T, TextLink } from '../components/ui';
+import { refreshTime } from '../feed';
+import { openPrivacy, openSupport, SUPPORT_EMAIL } from '../links';
 import type { User } from '../api';
 import type { Prefs } from '../store';
 import { space, useColors } from '../theme';
@@ -37,7 +39,7 @@ export default function Settings({ prefs, setNudge, setTime, permDenied, fetched
         </Section>
       )}
 
-      <Section title="Morning nudge" sub="One quiet reminder when the new radar is ready">
+      <Section title="Morning nudge" sub="One quiet reminder that a briefing is waiting">
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s3 }}>
             <T w="medium" size={16} style={{ flex: 1 }}>Remind me each morning</T>
@@ -58,25 +60,29 @@ export default function Settings({ prefs, setNudge, setTime, permDenied, fetched
               })}
             </View>
           )}
-          <T size={14} color={c.muted} style={{ marginTop: space.s3 }}>The radar refreshes around 6:40 AM Eastern. The nudge never includes story text, skips any day you've already opened the app, and respects Focus and Do Not Disturb.</T>
+          <T size={14} color={c.muted} style={{ marginTop: space.s3 }}>New briefings arrive around {refreshTime()} your time. The nudge never includes story text, skips any day you've already opened the app, and respects Focus and Do Not Disturb.</T>
         </Card>
       </Section>
 
       <Section title="Home-screen widget" sub="Today's lead story and your reading score at a glance">
         <Card>
           {isExpoGo
-            ? <T size={15}>Widgets need the installed AI Radar app from TestFlight. They don't run inside Expo Go.</T>
+            ? <T size={15}>Widgets appear once AI Radar is installed on your iPhone.</T>
             : <T size={15}>Touch and hold your home screen, tap Edit, then Add Widget, and search for AI Radar. Pick the small or medium size. There's also a Lock Screen version.</T>}
         </Card>
       </Section>
 
       <Section title="About">
         <Card>
-          <T size={15}>Briefings come from the same morning refresh as your AI Radar web page. {account?.user ? 'What you read, save and try is kept in your account and on this phone.' : 'What you read, save and try stays on this phone.'}</T>
+          <T size={15}>A short daily briefing on AI news, videos, tips and terms. {account?.user ? 'What you read, save and try is kept in your account and on this phone.' : 'What you read, save and try stays on this phone.'}</T>
           <T size={14} color={c.muted} style={{ marginTop: space.s2 }}>
             {fetchedAt ? `Last checked ${new Date(fetchedAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Not checked yet'}{source === 'sample' ? ' · sample data' : source === 'cache' ? ' · saved copy' : ''}
           </T>
-          <T size={14} color={c.muted} style={{ marginTop: space.s2 }}>Design matches the AI Radar web page.</T>
+          <View style={{ marginTop: space.s2 }}>
+            <TextLink role="link" title="Privacy policy" onPress={openPrivacy} />
+            <TextLink role="link" title="Contact support" onPress={openSupport} />
+            {SUPPORT_EMAIL ? <T size={14} color={c.muted} selectable>{SUPPORT_EMAIL}</T> : null}
+          </View>
         </Card>
       </Section>
     </ScrollView>

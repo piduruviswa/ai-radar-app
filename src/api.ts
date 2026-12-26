@@ -1,7 +1,7 @@
 // The AI Radar server (see /server). With no address set, the app hides accounts and works from the public feed alone.
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
 
-export type User = { email: string; name: string | null; emailVerified: boolean };
+export type User = { id: string; email: string; name: string | null; emailVerified: boolean; activity: boolean };
 export type Session = { token: string; user: User };
 
 export class ApiError extends Error {
