@@ -1,6 +1,6 @@
 # App Store listing and release checklist
 
-Drafts for App Store Connect. The name "AI Radar" may still change. If it does, update this file, `app.json`, `PRIVACY.md` (and its copy in `server/`), and the visible text in `src/`.
+Drafts for App Store Connect. The name may still change. `python3 scripts/rename_app.py "New Name"` updates it everywhere people see it, including this file. The bundle id is separate.
 
 ## Listing
 
