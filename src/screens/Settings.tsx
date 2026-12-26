@@ -1,19 +1,41 @@
 import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Card, Section, T } from '../components/ui';
+import { Button, Card, Section, T } from '../components/ui';
+import type { User } from '../api';
 import type { Prefs } from '../store';
 import { space, useColors } from '../theme';
 
 const TIMES: [number, number][] = [[6, 45], [7, 0], [7, 30], [8, 0], [8, 30], [12, 0], [18, 0]];
 const label = (h: number, m: number) => new Date(2026, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-export default function Settings({ prefs, setNudge, setTime, permDenied, fetchedAt, source, isExpoGo }: {
+export default function Settings({ prefs, setNudge, setTime, permDenied, fetchedAt, source, isExpoGo, account }: {
   prefs: Prefs; setNudge: (on: boolean) => void; setTime: (h: number, m: number) => void; permDenied: boolean; fetchedAt?: number; source: string; isExpoGo: boolean;
+  account: { user: User | null; expired: boolean; open: (view: 'register' | 'login' | 'account') => void } | null;
 }) {
   const c = useColors(); const ins = useSafeAreaInsets();
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.canvas }} contentContainerStyle={{ paddingTop: ins.top + space.s3, paddingBottom: space.s5 }}>
       <T w="bold" size={28} accessibilityRole="header" style={{ paddingHorizontal: space.s3 }}>Settings</T>
+
+      {account && (
+        <Section title="Account" sub={account.user ? undefined : 'Optional. Keeps your bookmarks and reading history on every device.'}>
+          <Card style={{ gap: 12 }}>
+            {account.user ? (<>
+              <View>
+                <T w="semi" size={16}>{account.user.name || account.user.email}</T>
+                {account.user.name ? <T size={14} color={c.muted}>{account.user.email}</T> : null}
+              </View>
+              <Button small kind="secondary" title="Manage account" onPress={() => account.open('account')} />
+            </>) : (<>
+              {account.expired && <T size={15} color={c.warning}>You've been signed out. Sign in again to keep your devices in step.</T>}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s2 }}>
+                <Button small title="Create account" onPress={() => account.open('register')} />
+                <Button small kind="secondary" title="Sign in" onPress={() => account.open('login')} />
+              </View>
+            </>)}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Morning nudge" sub="One quiet reminder when the new radar is ready">
         <Card>
@@ -50,7 +72,7 @@ export default function Settings({ prefs, setNudge, setTime, permDenied, fetched
 
       <Section title="About">
         <Card>
-          <T size={15}>Briefings come from the same morning refresh as your AI Radar web page. This app keeps the last 14 days and stores what you've read and tried only on this phone.</T>
+          <T size={15}>Briefings come from the same morning refresh as your AI Radar web page. {account?.user ? 'What you read, save and try is kept in your account and on this phone.' : 'What you read, save and try stays on this phone.'}</T>
           <T size={14} color={c.muted} style={{ marginTop: space.s2 }}>
             {fetchedAt ? `Last checked ${new Date(fetchedAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : 'Not checked yet'}{source === 'sample' ? ' · sample data' : source === 'cache' ? ' · saved copy' : ''}
           </T>
