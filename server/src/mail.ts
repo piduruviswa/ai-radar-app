@@ -7,6 +7,6 @@ export function resendMailer(apiKey: string, from: string): Mailer {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from, to, subject, text }),
     });
-    if (!res.ok) throw new Error(`Mail service returned HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error('Mail service refused'), { code: `HTTP ${res.status}` });
   };
 }

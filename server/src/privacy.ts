@@ -1,19 +1,20 @@
+import { readFileSync } from 'node:fs';
+
+// The policy lives in PRIVACY.md at the repo root. Hosts that deploy only this folder can't read that far up,
+// so server/PRIVACY.md is a copy, and a test fails if the two differ.
+const policy = readFileSync(new URL('../PRIVACY.md', import.meta.url), 'utf8');
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const inline = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[(.+?)\]\((https:.+?)\)/g, '<a href="$2">$1</a>');
+
+// Just the Markdown the policy uses: headings, bullets, bold and links.
+const html = policy.trim().split(/\n{2,}/).map(b => {
+  const h = /^(#{1,2}) (.+)$/.exec(b);
+  if (h) return `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
+  if (b.startsWith('- ')) return `<ul>${b.split('\n').map(l => `<li>${inline(l.slice(2))}</li>`).join('')}</ul>`;
+  return `<p>${inline(b)}</p>`;
+}).join('\n');
 
 export const privacyPage = (support: string) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Radar privacy policy</title>
-<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:32px 20px}h1{font-size:28px}h2{font-size:19px;margin-top:28px}</style>
-<h1>AI Radar privacy policy</h1>
-<p>You can read AI Radar without an account. In that case, what you read, save and try stays on your phone.</p>
-<h2>What we store if you create an account</h2>
-<ul><li>Your email address, and your name if you give it or Google shares it.</li>
-<li>Your password in scrambled form that can't be turned back into the password. If you use Google, we never see your Google password and we don't keep access to your Google account.</li>
-<li>What you do in the app while signed in: when you open it, which days and items you open, and what you mark as read, saved or tried.</li></ul>
-<h2>How we use it</h2>
-<p>To keep your bookmarks and reading history on your account, to send the email codes you ask for, and to understand how the app is used. We don't sell your data or use it for advertising.</p>
-<h2>Who handles it</h2>
-<p>The companies that host our server and database, our email delivery service, and Google if you choose Google sign-in. They must protect it as this policy describes. Articles and videos open on other websites, which have their own policies.</p>
-<h2>How long we keep it</h2>
-<p>Until you delete your account. In the app, open Settings, then Account, then Delete account. This removes your account, bookmarks, reading history and activity from our database straight away. Database backups expire on their own schedule.</p>
-<h2>Contact</h2>
-<p>${support ? `Questions or requests: <a href="mailto:${esc(support)}">${esc(support)}</a>` : 'Questions or requests: use the support link on our App Store page.'}</p></html>`;
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:32px 20px}h1{font-size:28px}h2{font-size:19px;margin-top:28px}li{margin:6px 0}</style>
+${html}${support ? `\n<p>You can also email <a href="mailto:${esc(support)}">${esc(support)}</a>.</p>` : ''}</html>`;

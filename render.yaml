@@ -19,6 +19,17 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # Sign in with Apple. See server/.env.example.
+      - key: APPLE_CLIENT_ID
+        sync: false
+      - key: APPLE_TEAM_ID
+        sync: false
+      - key: APPLE_KEY_ID
+        sync: false
+      - key: APPLE_PRIVATE_KEY
+        sync: false
+      - key: TOKEN_SECRET
+        generateValue: true
       - key: RESEND_API_KEY
         sync: false
       - key: MAIL_FROM
@@ -27,3 +38,7 @@ services:
         sync: false
       - key: APP_REDIRECTS
         value: airadar://
+      # All traffic to Render passes through Cloudflare, which puts the caller's address here. Render's docs suggest
+      # X-Forwarded-For, but proxies add to that one, so a caller can put a made-up address first.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip

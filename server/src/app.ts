@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { appleClient, type AppleConfig } from './apple.ts';
 import { checkPassword, hashPassword, sha256, sixDigits, token } from './crypto.ts';
 import { tx, type Db, type Queryable } from './db.ts';
 import { isDay } from './feed.ts';
@@ -13,16 +14,18 @@ import { applyOps, MAX_OPS, parseOp, readState } from './sync.ts';
 export type Config = {
   db: Db; publicUrl: string; appRedirects: string[]; supportEmail: string; mail: Mailer | null; syncFeed: () => Promise<void>;
   google: { clientId: string; clientSecret: string; authUrl: string; tokenUrl: string; jwksUrl: string } | null;
+  apple: AppleConfig | null;
+  clientIpHeader: string; // set only to a header the host overwrites. Empty means the connection's own address.
 };
-type User = { id: string; email: string; name: string | null; email_verified_at: Date | null };
-type Env = { Variables: { user: User; session: string } };
+type User = { id: string; email: string; name: string | null; email_verified_at: Date | null; activity: boolean };
+type Env = { Bindings: { incoming?: { socket?: { remoteAddress?: string } } }; Variables: { user: User; session: string } };
 
 const SESSION_DAYS = 90;
 const fail = (status: 400 | 401 | 404 | 409 | 413 | 429 | 502 | 503, code: string, message: string): never => {
   throw new HTTPException(status, { message, cause: code });
 };
-const publicUser = (u: User) => ({ email: u.email, name: u.name, emailVerified: !!u.email_verified_at });
-const USER = 'users.id, users.email, users.name, users.email_verified_at';
+const publicUser = (u: User) => ({ id: u.id, email: u.email, name: u.name, emailVerified: !!u.email_verified_at, activity: u.activity });
+const USER = 'users.id, users.email, users.name, users.email_verified_at, users.activity';
 
 function emailOf(v: unknown): string {
   const e = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -34,7 +37,7 @@ function newPassword(v: unknown): string {
   if ((v as string).length > 200) fail(400, 'weak_password', 'Use at most 200 characters for your password.');
   return v as string;
 }
-const nameOf = (v: unknown) => (typeof v === 'string' ? v.replaceAll('\0', '').trim().slice(0, 80) || null : null);
+const nameOf = (v: unknown) => (typeof v === 'string' ? v.replaceAll('\0', '').trim().slice(0, 80).toWellFormed() || null : null);
 
 // "airadar://" allows any path on that scheme. "exp://host:8081" also has to match the host.
 export function redirectAllowed(uri: string, allowed: string[]): boolean {
@@ -47,10 +50,15 @@ export function redirectAllowed(uri: string, allowed: string[]): boolean {
   });
 }
 
+// Database and network errors can quote what they were given, such as a saved title or an email address.
+// Log the error's code, or its type and the line it came from, never its message.
+const why = (e: any): string => String(e?.code ?? `${e?.name ?? 'Error'}${String(e?.stack ?? '').split('\n').filter(l => /^\s+at /.test(l)).slice(0, 2).map(l => ` ${l.trim()}`).join('')}`);
+
 export function createApp(cfg: Config) {
   const { db } = cfg;
   const app = new Hono<Env>();
   const jwks = cfg.google && createRemoteJWKSet(new URL(cfg.google.jwksUrl));
+  const apple = cfg.apple && appleClient(cfg.apple);
   const callbackUrl = `${cfg.publicUrl}/v1/auth/google/callback`;
 
   app.use(cors({ origin: '*', allowHeaders: ['Authorization', 'Content-Type'], allowMethods: ['GET', 'POST', 'DELETE'] }));
@@ -60,7 +68,7 @@ export function createApp(cfg: Config) {
 
   app.onError((e, c) => {
     if (e instanceof HTTPException) return c.json({ error: typeof e.cause === 'string' ? e.cause : 'bad_request', message: e.message || 'Bad request' }, e.status);
-    console.error(`${c.req.method} ${c.req.path} failed:`, e.message);
+    console.error(`${c.req.method} ${c.req.path} failed:`, why(e));
     return c.json({ error: 'server_error', message: 'Something went wrong on our side. Please try again.' }, 500);
   });
   app.notFound(c => c.json({ error: 'not_found', message: 'Not found' }, 404));
@@ -70,7 +78,7 @@ export function createApp(cfg: Config) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) return fail(400, 'bad_request', 'Expected a JSON object.');
     return b as Record<string, unknown>;
   };
-  const clientIp = (c: Context) => c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0].trim() || 'direct';
+  const clientIp = (c: Context) => (cfg.clientIpHeader && c.req.header(cfg.clientIpHeader)?.split(',')[0].trim()) || c.env?.incoming?.socket?.remoteAddress || 'direct';
 
   async function limit(key: string, max: number, minutes: number) {
     const r = await db.query(
@@ -113,7 +121,7 @@ export function createApp(cfg: Config) {
   // Checks the database too. Hosts should poll / instead, so health checks don't use up database quota.
   app.get('/healthz', async c => { await db.query('SELECT 1'); return c.json({ ok: true }); });
   app.get('/privacy', c => c.html(privacyPage(cfg.supportEmail)));
-  app.get('/v1/config', c => c.json({ google: !!cfg.google, emailCodes: !!cfg.mail }));
+  app.get('/v1/config', c => c.json({ google: !!cfg.google, apple: !!apple, emailCodes: !!cfg.mail }));
 
   // ---- History: public, like the feed itself ----
   app.get('/v1/days', async c => {
@@ -143,7 +151,7 @@ export function createApp(cfg: Config) {
       return { user: r.rows[0], reply: await startSession(q, r.rows[0]) };
     });
     // The account is usable either way. The app offers to send the code again.
-    if (cfg.mail) await sendCode(out.user, 'verify').catch(e => console.error('verify email failed:', e.message));
+    if (cfg.mail) await sendCode(out.user, 'verify').catch(e => console.error('verify email failed:', why(e)));
     return c.json(out.reply, 201);
   });
 
@@ -166,7 +174,7 @@ export function createApp(cfg: Config) {
     await limit(`forgot:${clientIp(c)}`, 20, 60);
     await limit(`forgot:${email}`, 5, 60);
     const r = await db.query<User>(`SELECT ${USER} FROM users WHERE email = $1`, [email]);
-    if (r.rowCount) sendCode(r.rows[0], 'reset').catch(e => console.error('reset email failed:', e.message));
+    if (r.rowCount) sendCode(r.rows[0], 'reset').catch(e => console.error('reset email failed:', why(e)));
     return c.json({ ok: true });
   });
 
@@ -180,6 +188,7 @@ export function createApp(cfg: Config) {
     return c.json(await tx(db, async q => {
       const u = await q.query<User>(`UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1 RETURNING ${USER}`, [r.rows[0].id, hash]);
       await q.query('DELETE FROM sessions WHERE user_id = $1', [r.rows[0].id]);
+      await q.query('DELETE FROM rate_limits WHERE key = $1', [sha256(`login:${email}`)]);
       return startSession(q, u.rows[0]);
     }));
   });
@@ -201,7 +210,7 @@ export function createApp(cfg: Config) {
   app.get('/v1/auth/google/callback', async c => {
     const g = cfg.google ?? fail(503, 'google_off', "Google sign-in isn't set up yet.");
     const state = c.req.query('state') ?? '';
-    const flow = (await db.query('DELETE FROM auth_flows WHERE id_hash = $1 AND user_id IS NULL AND expires_at > now() RETURNING redirect_uri, challenge', [sha256(state)])).rows[0];
+    const flow = (await db.query('DELETE FROM auth_flows WHERE id_hash = $1 AND redirect_uri <> \'apple\' AND user_id IS NULL AND expires_at > now() RETURNING redirect_uri, challenge', [sha256(state)])).rows[0];
     if (!flow) return c.text('This sign-in link has expired. Go back to AI Radar and try again.', 400);
     const back = (p: Record<string, string>) => { const u = new URL(flow.redirect_uri); for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v); return c.redirect(u.href); };
     const code = c.req.query('code');
@@ -211,34 +220,35 @@ export function createApp(cfg: Config) {
         method: 'POST', signal: AbortSignal.timeout(10_000),
         body: new URLSearchParams({ code, client_id: g.clientId, client_secret: g.clientSecret, redirect_uri: callbackUrl, grant_type: 'authorization_code' }),
       });
-      if (!res.ok) throw new Error(`Google token exchange returned HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error('Google refused'), { code: `HTTP ${res.status}` });
       const { id_token } = await res.json() as { id_token: string };
       const { payload: p } = await jwtVerify(id_token, jwks!, { issuer: ['https://accounts.google.com', 'accounts.google.com'], audience: g.clientId });
       if (p.nonce !== sha256(state)) throw new Error('Google nonce mismatch');
       if (p.email_verified !== true || !p.sub) return back({ error: 'google_unverified' });
-      const user = await googleUser(p.sub, emailOf(p.email), nameOf(p.name));
+      const user = await outsideUser('google', p.sub, emailOf(p.email), nameOf(p.name));
       const once = token();
       await db.query(`INSERT INTO auth_flows (id_hash, redirect_uri, challenge, user_id, expires_at) VALUES ($1, $2, $3, $4, now() + INTERVAL '5 minutes')`, [sha256(once), flow.redirect_uri, flow.challenge, user.id]);
       return back({ code: once });
     } catch (e: any) {
-      console.error('google sign-in failed:', e.message);
+      console.error('google sign-in failed:', why(e));
       return back({ error: 'google_failed' });
     }
   });
 
-  const googleUser = (subject: string, email: string, name: string | null) => tx(db, async q => {
-    const known = await q.query<User>(`SELECT ${USER} FROM identities JOIN users ON users.id = identities.user_id WHERE provider = 'google' AND subject = $1`, [subject]);
+  // The caller has checked that Google or Apple vouches for the email. It's only needed the first time.
+  const outsideUser = (provider: 'google' | 'apple', subject: string, email: string, name: string | null) => tx(db, async q => {
+    const known = await q.query<User>(`SELECT ${USER} FROM identities JOIN users ON users.id = identities.user_id WHERE provider = $1 AND subject = $2`, [provider, subject]);
     if (known.rowCount) return known.rows[0];
     let user = (await q.query<User>(`SELECT ${USER} FROM users WHERE email = $1`, [email])).rows[0];
     if (user && !user.email_verified_at) {
-      // Whoever made this account never proved they own the address, and Google just proved this person does.
+      // Whoever made this account never proved they own the address, and Google or Apple just proved this person does.
       // Drop the old password and sign-ins so the first person can't share the account.
       await q.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
       user = (await q.query<User>(`UPDATE users SET password_hash = NULL, email_verified_at = now(), name = COALESCE($2, name) WHERE id = $1 RETURNING ${USER}`, [user.id, name])).rows[0];
     } else if (!user) {
       user = (await q.query<User>(`INSERT INTO users (email, name, email_verified_at) VALUES ($1, $2, now()) RETURNING ${USER}`, [email, name])).rows[0];
     }
-    await q.query(`INSERT INTO identities (provider, subject, user_id) VALUES ('google', $1, $2)`, [subject, user.id]);
+    await q.query(`INSERT INTO identities (provider, subject, user_id) VALUES ($1, $2, $3)`, [provider, subject, user.id]);
     return user;
   });
 
@@ -249,6 +259,38 @@ export function createApp(cfg: Config) {
     if (!f || f.challenge !== sha256(b.verifier as string)) fail(400, 'bad_code', 'That sign-in has expired. Please try again.');
     const u = await db.query<User>(`SELECT ${USER} FROM users WHERE id = $1`, [f.user_id]);
     return c.json(await startSession(db, u.rows[0]));
+  });
+
+  // ---- Apple: the phone shows Apple's own sheet, then sends what Apple gave it ----
+  // The state is single-use and only its hash reaches Apple, so an identity token is worthless without it.
+  app.post('/v1/auth/apple/start', async c => {
+    if (!apple) fail(503, 'apple_off', "Sign in with Apple isn't set up yet.");
+    await limit(`apple:${clientIp(c)}`, 60, 15);
+    const state = token();
+    await db.query(`INSERT INTO auth_flows (id_hash, redirect_uri, challenge, expires_at) VALUES ($1, 'apple', '', now() + INTERVAL '10 minutes')`, [sha256(state)]);
+    return c.json({ state, nonce: sha256(state) });
+  });
+
+  app.post('/v1/auth/apple', async c => {
+    const a = apple ?? fail(503, 'apple_off', "Sign in with Apple isn't set up yet.");
+    const b = await body(c);
+    if (typeof b.state !== 'string' || typeof b.identityToken !== 'string' || typeof b.authorizationCode !== 'string') return fail(400, 'bad_request', 'Missing sign-in details.');
+    const nonce = sha256(b.state);
+    const flow = await db.query(`DELETE FROM auth_flows WHERE id_hash = $1 AND redirect_uri = 'apple' AND expires_at > now()`, [nonce]);
+    if (!flow.rowCount) fail(400, 'bad_code', 'That sign-in has expired. Please try again.');
+    let who; let sealed;
+    try {
+      who = await a.verify(b.identityToken, nonce);
+      sealed = await a.sealedToken(b.authorizationCode, who.subject);
+    } catch (e: any) {
+      console.error('apple sign-in failed:', why(e));
+      return fail(502, 'apple_failed', "Apple sign-in didn't finish. Please try again.");
+    }
+    const known = await db.query(`SELECT 1 FROM identities WHERE provider = 'apple' AND subject = $1`, [who.subject]);
+    if (!known.rowCount && !(who.email && who.emailVerified)) fail(400, 'apple_no_email', "Apple didn't share a confirmed email address. In iOS Settings, open your Apple Account, then Sign in with Apple, remove AI Radar and try again.");
+    const user = await outsideUser('apple', who.subject, known.rowCount ? '' : emailOf(who.email), nameOf(b.name));
+    await db.query(`UPDATE identities SET refresh_token = $2 WHERE provider = 'apple' AND subject = $1`, [who.subject, sealed]);
+    return c.json(await startSession(db, user));
   });
 
   // ---- Signed-in only ----
@@ -265,7 +307,24 @@ export function createApp(cfg: Config) {
   app.use('/v1/me/*', signedIn);
 
   app.get('/v1/me', c => c.json({ user: publicUser(c.get('user')) }));
-  app.delete('/v1/me', async c => { await db.query('DELETE FROM users WHERE id = $1', [c.get('user').id]); return c.json({ ok: true }); });
+  app.delete('/v1/me', async c => {
+    const id = c.get('user').id;
+    const links = await db.query("SELECT subject, refresh_token FROM identities WHERE user_id = $1 AND provider = 'apple' AND refresh_token IS NOT NULL", [id]);
+    await db.query('DELETE FROM users WHERE id = $1', [id]);
+    // The account is gone whether or not Apple answers.
+    if (apple) for (const l of links.rows) await apple.revoke(l.refresh_token, l.subject).catch(() => apple.revoke(l.refresh_token, l.subject)).catch(e => console.error('apple revoke failed:', why(e)));
+    return c.json({ ok: true });
+  });
+  // Recording is opt-in. Turning it off also deletes what was recorded.
+  app.post('/v1/me/activity', async c => {
+    const { on } = await body(c); const id = c.get('user').id;
+    if (typeof on !== 'boolean') return fail(400, 'bad_request', 'Say whether to turn it on or off.');
+    await tx(db, async q => {
+      await q.query('UPDATE users SET activity = $2 WHERE id = $1', [id, on]);
+      if (!on) await q.query('DELETE FROM activity_events WHERE user_id = $1', [id]);
+    });
+    return c.json({ user: { ...publicUser(c.get('user')), activity: on } });
+  });
   app.post('/v1/me/logout', async c => { await db.query('DELETE FROM sessions WHERE token_hash = $1', [c.get('session')]); return c.json({ ok: true }); });
 
   app.post('/v1/me/verify/send', async c => {
@@ -290,9 +349,10 @@ export function createApp(cfg: Config) {
     if (!Array.isArray(ops) || ops.length > MAX_OPS) return fail(400, 'bad_request', `Send up to ${MAX_OPS} changes at a time.`);
     const good = ops.map(o => parseOp(o)).filter(o => o !== null);
     const id = c.get('user').id;
+    await limit(`sync:${id}`, 300, 15);
     await applyOps(db, id, good);
-    await db.query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id]);
-    return c.json({ accepted: good.length, skipped: ops.length - good.length, state: await readState(db, id) });
+    const u = await db.query<User>(`UPDATE users SET last_seen_at = now() WHERE id = $1 RETURNING ${USER}`, [id]);
+    return c.json({ accepted: good.length, skipped: ops.length - good.length, user: publicUser(u.rows[0] ?? c.get('user')), state: await readState(db, id) });
   });
 
   return app;
@@ -301,4 +361,6 @@ export function createApp(cfg: Config) {
 export async function removeExpired(db: Db) {
   for (const t of ['sessions', 'email_codes', 'auth_flows']) await db.query(`DELETE FROM ${t} WHERE expires_at < now()`);
   await db.query('DELETE FROM rate_limits WHERE resets_at < now()');
+  // Activity is kept for a year, and only for people who agreed to it.
+  await db.query(`DELETE FROM activity_events WHERE occurred_at < now() - INTERVAL '365 days' OR user_id IN (SELECT id FROM users WHERE NOT activity)`);
 }

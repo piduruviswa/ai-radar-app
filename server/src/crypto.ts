@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 
 const N = 2 ** 15, R = 8, P = 1, LEN = 32;
 const derive = (pw: string, salt: Buffer, n = N, r = R, p = P) => new Promise<Buffer>((ok, no) =>
@@ -20,3 +20,15 @@ export async function checkPassword(pw: string, stored: string | null | undefine
 export const token = () => randomBytes(32).toString('base64url');
 export const sixDigits = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('base64url');
+
+// AES-256-GCM. `owner` is bound to the result, so a sealed value copied onto another person's row won't open.
+const sealKey = (secret: string) => Buffer.from(hkdfSync('sha256', secret, '', 'ai-radar token v1', 32));
+export function seal(text: string, secret: string, owner: string): string {
+  const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', sealKey(secret), iv).setAAD(Buffer.from(owner));
+  return Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]).toString('base64url');
+}
+export function open(sealed: string, secret: string, owner: string): string {
+  const b = Buffer.from(sealed, 'base64url');
+  const d = createDecipheriv('aes-256-gcm', sealKey(secret), b.subarray(0, 12)).setAAD(Buffer.from(owner)).setAuthTag(b.subarray(-16));
+  return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8');
+}

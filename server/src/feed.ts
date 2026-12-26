@@ -1,6 +1,6 @@
 import type { Db } from './db.ts';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^[12]\d{3}-\d{2}-\d{2}$/;
 export const isDay = (s: unknown): s is string => typeof s === 'string' && DAY.test(s) && !isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 
 // The morning refresh publishes a 14-day window. Copying it in, and never deleting, is what builds the full history.
