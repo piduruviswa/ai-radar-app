@@ -3,25 +3,32 @@ import { useFonts } from 'expo-font';
 import { isRunningInExpoGo } from 'expo';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
+import * as WebBrowser from 'expo-web-browser';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { registerBackground } from './background';
+import { API_URL, api, messageOf } from './api';
 import { T, openLink } from './components/ui';
 import { dayLabel, fetchFeed, FeedState, loadCached, storyKey, ymd } from './feed';
 import { readingLine } from './mood';
 import { cancelNudges, permission, scheduleNudges } from './nudge';
+import Account, { AccountView } from './screens/Account';
 import Settings from './screens/Settings';
 import Today from './screens/Today';
 import Library from './screens/Library';
-import { defaultPrefs, getPrefs, getRead, getTried, Prefs, ReadMap, savePrefs, saveRead, saveTried } from './store';
+import type { Item } from './items';
+import { defaultPrefs, getPrefs, Prefs, savePrefs } from './store';
 import { space, useColors } from './theme';
-import type { News } from './types';
+import type { Day } from './types';
+import { usePersonal } from './usePersonal';
 import { syncWidget } from './widget/sync';
 
 type Tab = 'today' | 'library' | 'settings';
 const expoGo = isRunningInExpoGo();
+// Lets the web preview's Google window hand its result back. Does nothing on a phone.
+WebBrowser.maybeCompleteAuthSession();
 
 function Shell() {
   const c = useColors(); const ins = useSafeAreaInsets();
@@ -30,10 +37,12 @@ function Shell() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [dayId, setDayId] = useState<string | null>(null);
-  const [read, setRead] = useState<ReadMap>({});
   const [prefs, setPrefs] = useState<Prefs>(defaultPrefs);
   const [permDenied, setPermDenied] = useState(false);
-  const [tried, setTriedMap] = useState<Record<string, boolean>>({});
+  const me = usePersonal();
+  const { read } = me;
+  const [account, setAccount] = useState<AccountView | null>(null);
+  const [past, setPast] = useState<Record<string, Day>>({}); // older briefings opened from Library
   const pinnedDay = useRef(false);
 
   const days = st.feed?.days || [];
@@ -44,14 +53,14 @@ function Shell() {
     const s = await fetchFeed();
     setSt(s); setLoading(false); setRefreshing(false);
     const newest = s.feed?.days?.[0]?.date || null;
-    setDayId(cur => (!pinnedDay.current || !cur || !s.feed?.days.some(d => d.date === cur) ? newest : cur));
+    setDayId(cur => (!pinnedDay.current || !cur ? newest : cur));
   }, []);
 
   // Startup: cached copy first so the app opens instantly, then the network.
   useEffect(() => {
     (async () => {
-      const [cached, r, p, t] = await Promise.all([loadCached(), getRead(), getPrefs(), getTried()]);
-      setRead(r); setPrefs(p); setTriedMap(t);
+      const [cached, p] = await Promise.all([loadCached(), getPrefs()]);
+      setPrefs(p);
       if (cached.feed) { setSt(cached); setDayId(cached.feed.days[0]?.date || null); setLoading(false); }
       refresh();
       registerBackground();
@@ -82,7 +91,7 @@ function Shell() {
     scheduleNudges(p, true).catch(() => {});
   }, [latestId, prefs.nudge, prefs.hour, prefs.minute]);
 
-  const day = days.find(d => d.date === dayId) || null;
+  const day = days.find(d => d.date === dayId) || (dayId && past[dayId]) || null;
   const news = day?.news || [];
   const readKeys = useMemo(() => new Set(read[dayId || ''] || []), [read, dayId]);
   const readCount = news.filter(n => readKeys.has(storyKey(n))).length;
@@ -91,16 +100,16 @@ function Shell() {
   // Keep the widget on the newest day, whatever day you're browsing.
   useEffect(() => { syncWidget(days[0], read[days[0]?.date || ''] || []); }, [st.feed, read]);
 
-  const setKeys = (keys: string[], on: boolean) => {
-    if (!dayId) return;
-    const s = new Set(read[dayId] || []);
-    keys.forEach(k => (on ? s.add(k) : s.delete(k)));
-    const next = { ...read, [dayId]: [...s] };
-    setRead(next); saveRead(next, days.map(d => d.date));
+  const open = (i: Item) => { me.logOpen(i); openLink(i.url); };
+  const showDay = (id: string) => { pinnedDay.current = id !== latestId; setDayId(id); me.logDay(id); };
+  // Recent days are already on the phone. Older ones come from the server. Resolves to an error message, or null.
+  const openPast = async (id: string): Promise<string | null> => {
+    if (!days.some(d => d.date === id) && !past[id]) {
+      try { const d = await api<Day>('GET', `/v1/days/${id}`); setPast(p => ({ ...p, [id]: d })); } catch (e) { return messageOf(e); }
+    }
+    showDay(id); setTab('today');
+    return null;
   };
-  const openStory = (n: News) => { setKeys([storyKey(n)], true); openLink(n.url); };
-
-  const setTried = (k: string, on: boolean) => { const n = { ...tried, [k]: on }; if (!on) delete n[k]; setTriedMap(n); saveTried(n); };
   const updatePrefs = async (p: Prefs) => { setPrefs(p); await savePrefs(p); };
   const setNudge = async (on: boolean) => {
     if (on) {
@@ -114,20 +123,24 @@ function Shell() {
   if (st.error && days.length) notes.push(st.source === 'cache' ? "Couldn't reach the feed, so this is the copy saved on your phone. Pull down to try again." : "Couldn't reach the feed. Pull down to try again.");
   if (latestId && dayId === latestId && latestId < ymd(new Date())) notes.push(`Today's refresh hasn't landed yet. It usually arrives around 6:40 AM ET, so this is ${dayLabel(latestId, { weekday: 'long' })}'s briefing.`);
 
+  const signIn = API_URL && me.ready && !me.user ? () => setAccount(me.expired ? 'login' : 'register') : undefined;
   const tabs: [Tab, string][] = [['today', 'Today'], ['library', 'Library'], ['settings', 'Settings']];
   return (
     <View style={{ flex: 1, backgroundColor: c.canvas }}>
       <StatusBar style="auto" />
       <View style={{ flex: 1 }}>
         {tab === 'today' && (
-          <Today feed={st.feed} day={day} dayId={dayId} setDay={id => { pinnedDay.current = id !== latestId; setDayId(id); }}
-            readKeys={readKeys} toggleRead={(k, on) => setKeys([k], on)} openStory={openStory} markAll={() => setKeys(news.map(storyKey), true)}
-            line={line} notes={notes} tried={tried} setTried={setTried} refreshing={refreshing} onRefresh={() => refresh(true)}
+          <Today feed={st.feed} day={day} dayId={dayId} setDay={showDay}
+            readKeys={readKeys} setRead={(items, on) => dayId && me.setRead(dayId, items, on)} open={open}
+            savedKeys={me.savedKeys} toggleSaved={me.toggleSaved} onSignIn={signIn}
+            line={line} notes={notes} tried={me.tried} setTried={me.setTried} refreshing={refreshing} onRefresh={() => { refresh(true); me.refresh(); }}
             showNudgeAsk={!prefs.askedNudge && !prefs.nudge && readCount > 0} onNudge={yes => (yes ? setNudge(true) : updatePrefs({ ...prefs, askedNudge: true }))} />
         )}
-        {tab === 'library' && <Library feed={st.feed} tried={tried} />}
-        {tab === 'settings' && <Settings prefs={prefs} setNudge={setNudge} setTime={(h, m) => updatePrefs({ ...prefs, hour: h, minute: m })} permDenied={permDenied} fetchedAt={st.fetchedAt} source={st.source} isExpoGo={expoGo} />}
+        {tab === 'library' && <Library feed={st.feed} me={me} open={open} openPast={openPast} onSignIn={signIn} />}
+        {tab === 'settings' && <Settings prefs={prefs} setNudge={setNudge} setTime={(h, m) => updatePrefs({ ...prefs, hour: h, minute: m })} permDenied={permDenied} fetchedAt={st.fetchedAt} source={st.source} isExpoGo={expoGo}
+          account={API_URL ? { user: me.user, expired: me.expired, open: setAccount } : null} />}
       </View>
+      <Account view={account} me={me} close={() => setAccount(null)} />
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.canvas, paddingBottom: ins.bottom }}>
         {tabs.map(([k, l]) => {
           const on = tab === k;

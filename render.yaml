@@ -1,0 +1,29 @@
+# Render blueprint for the AI Radar server. Create it at dashboard.render.com > New > Blueprint.
+# Values marked sync: false are typed into Render, never into this public repo.
+services:
+  - type: web
+    name: ai-radar-server
+    runtime: node
+    region: oregon # next to the CockroachDB cluster in us-west-2
+    plan: free # sleeps when idle, so the first request can take about a minute. Use starter for launch.
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: APP_REDIRECTS
+        value: airadar://

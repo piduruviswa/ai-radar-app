@@ -1,15 +1,17 @@
-import { useRef, useState } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, useColorScheme, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import TipCard from '../components/TipCard';
-import { Button, Card, Check, Chip, Empty, Note, PAD, Rail, Row, Section, T, Thumb, openLink } from '../components/ui';
+import { Button, Card, Check, Chip, Empty, Note, PAD, Rail, SaveButton, Section, T, Thumb } from '../components/ui';
 import { dayLabel, fmtNum, storyKey, ymd } from '../feed';
+import { hnItem, Item, launchItem, modelItem, paperItem, postItem, readItem, storyItem, tipItem, videoItem, webinarItem, wordItem } from '../items';
 import { DEFAULT_TINT, radius, space, tintPanel, useColors } from '../theme';
-import type { Day, Feed, News } from '../types';
+import type { Day, Feed } from '../types';
 
 type Props = {
   feed: Feed | null; day: Day | null; dayId: string | null; setDay: (id: string) => void;
-  readKeys: Set<string>; toggleRead: (k: string, on: boolean) => void; openStory: (n: News) => void; markAll: () => void;
+  readKeys: Set<string>; setRead: (items: Item[], on: boolean) => void; open: (item: Item) => void;
+  savedKeys: Set<string>; toggleSaved: (item: Item) => void; onSignIn?: () => void;
   line: string; notes: string[]; refreshing: boolean; onRefresh: () => void;
   tried: Record<string, boolean>; setTried: (k: string, on: boolean) => void;
   showNudgeAsk: boolean; onNudge: (yes: boolean) => void;
@@ -55,6 +57,9 @@ export default function Today(p: Props) {
   const base = days[0] ? new Date(days[0].date + 'T12:00:00') : new Date();
   for (let i = 13; i >= 0; i--) { const dt = new Date(base); dt.setDate(base.getDate() - i); const id = ymd(dt); strip.push({ id, has: days.some(x => x.date === id) }); }
 
+  const day = d.date;
+  const save = (i: Item) => <SaveButton on={p.savedKeys.has(i.key)} onPress={() => p.toggleSaved(i)} title={i.title} />;
+
   const lead = d.headline || news[0]?.title;
   const counts = listJoin([vids.length && plural(vids.length, 'video'), news.length && plural(news.length, 'story', 'stories'), tips.length && plural(tips.length, 'tip'), latest && events.length && plural(events.length, 'free webinar')].filter(Boolean) as string[]);
 
@@ -63,7 +68,10 @@ export default function Today(p: Props) {
       refreshControl={<RefreshControl refreshing={p.refreshing} onRefresh={p.onRefresh} />}>
       <View style={{ paddingTop: ins.top + 12, paddingHorizontal: PAD, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <T w="bold" size={18} accessibilityRole="header">AI Radar</T>
-        <T size={15} color={c.muted}>{p.dayId ? dayLabel(p.dayId, { weekday: 'long', month: 'short', day: 'numeric' }) : ''}</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s3 }}>
+          <T size={15} color={c.muted}>{p.dayId ? dayLabel(p.dayId, { weekday: p.onSignIn ? 'short' : 'long', month: 'short', day: 'numeric' }) : ''}</T>
+          {p.onSignIn && <Pressable onPress={p.onSignIn} accessibilityRole="button" hitSlop={12}><T w="semi" size={15} color={c.link}>Sign in</T></Pressable>}
+        </View>
       </View>
 
       {strip.length > 1 && (
@@ -93,16 +101,17 @@ export default function Today(p: Props) {
       </View>
 
       {top && (
-        <Pressable onPress={() => openLink(top.url)} accessibilityRole="link" accessibilityLabel={`${top.title}, ${top.channel}. Watch on YouTube`}
-          style={({ pressed }) => ({ marginHorizontal: PAD, marginTop: space.s4, borderRadius: 16, overflow: 'hidden', backgroundColor: tintPanel(top.tint || DEFAULT_TINT, darkMode), opacity: pressed ? 0.85 : 1 })}>
+        <View style={{ marginHorizontal: PAD, marginTop: space.s4, borderRadius: 16, overflow: 'hidden', backgroundColor: tintPanel(top.tint || DEFAULT_TINT, darkMode) }}>
+          <Pressable onPress={() => p.open(videoItem(top, day))} accessibilityRole="link" accessibilityLabel={`${top.title}, ${top.channel}. Watch on YouTube`} style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
           <Thumb id={top.id} width="100%" radiusPx={0} />
-          <View style={{ padding: space.s3, gap: 8 }}>
+          <View style={{ padding: space.s3, paddingBottom: 0, gap: 8 }}>
             <T size={15} color={darkMode ? c.body : '#33363d'}>{top.perHour ? `Fastest-growing AI video, ${fmtNum(top.perHour)} views an hour` : 'Top AI video today'}</T>
             <T w="bold" size={22} lh={1.2}>{top.title}</T>
             <T size={15} color={darkMode ? c.body : '#33363d'}>{[top.channel, top.ago, top.views ? `${fmtNum(top.views)} views` : ''].filter(Boolean).join(', ')}</T>
-            <View style={{ marginTop: 6 }}><Button title="Watch on YouTube" onPress={() => openLink(top.url)} /></View>
           </View>
-        </Pressable>
+          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: space.s3, paddingTop: 14 }}><Button title="Watch on YouTube" onPress={() => p.open(videoItem(top, day))} />{save(videoItem(top, day))}</View>
+        </View>
       )}
 
       {p.showNudgeAsk && (
@@ -123,11 +132,14 @@ export default function Today(p: Props) {
           {prev && same(d.takingOff, prev.takingOff) ? <View style={{ paddingHorizontal: PAD }}><Note>{SAME}</Note></View> : null}
           <Rail>
             {vids.slice(1, 10).map((v, i) => (
-              <Pressable key={v.id + i} onPress={() => openLink(v.url)} accessibilityRole="link" accessibilityLabel={`${v.title}, ${v.channel}`} style={({ pressed }) => ({ width: 220, opacity: pressed ? 0.7 : 1 })}>
+              <View key={v.id + i} style={{ width: 220, gap: space.s2 }}>
+              <Pressable onPress={() => p.open(videoItem(v, day))} accessibilityRole="link" accessibilityLabel={`${v.title}, ${v.channel}`} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.7 : 1 })}>
                 <Thumb id={v.id} width={220} />
                 <T w="semi" size={15} lh={1.3} lines={2} style={{ marginTop: space.s2 }}>{v.title}</T>
                 <T size={13} color={c.muted}>{[v.channel, v.perHour ? `${fmtNum(v.perHour)} views an hour` : v.views ? `${fmtNum(v.views)} views` : v.ago].filter(Boolean).join(', ')}</T>
               </Pressable>
+              {save(videoItem(v, day))}
+              </View>
             ))}
           </Rail>
         </Section>
@@ -140,7 +152,7 @@ export default function Today(p: Props) {
               <View style={{ height: 6, width: `${Math.round((100 * read) / news.length)}%`, backgroundColor: c.success }} />
             </View>
             <T size={14} color={c.muted} accessibilityLiveRegion="polite">{read} of {news.length} read</T>
-            {read < news.length && <Button small kind="secondary" title="Mark all read" onPress={p.markAll} />}
+            {read < news.length && <Button small kind="secondary" title="Mark all read" onPress={() => p.setRead(news.map(n => storyItem(n, day)), true)} />}
           </View>
         )}
         <T size={15} color={c.muted} style={{ marginTop: space.s2, marginBottom: space.s2 }}>{news.length ? (read >= news.length ? p.line : "Most important first. Tick a story off when you've read it.") : ''}</T>
@@ -148,11 +160,12 @@ export default function Today(p: Props) {
           const k = storyKey(n); const r = p.readKeys.has(k);
           return (
             <View key={k + i} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: c.line }}>
-              <Pressable onPress={() => p.openStory(n)} accessibilityRole="link" style={({ pressed }) => ({ flex: 1, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
+              <Pressable onPress={() => { p.setRead([storyItem(n, day)], true); p.open(storyItem(n, day)); }} accessibilityRole="link" style={({ pressed }) => ({ flex: 1, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
                 <T w="semi" size={16} lh={1.35} color={r ? c.muted : c.ink}>{n.title}</T>
                 <T size={13} color={c.muted}>{[n.source, n.date].filter(Boolean).join(', ')}</T>
               </Pressable>
-              <Check on={r} onPress={() => p.toggleRead(k, !r)} label={`Read: ${n.title}`} onText="" />
+              {save(storyItem(n, day))}
+              <Check on={r} onPress={() => p.setRead([storyItem(n, day)], !r)} label={`Read: ${n.title}`} onText="" />
             </View>
           );
         })}
@@ -164,7 +177,7 @@ export default function Today(p: Props) {
           {prev && same(d.x, prev.x) ? <View style={{ paddingHorizontal: PAD }}><Note>{SAME}</Note></View> : null}
           <Rail>
             {(d.x || []).slice(0, 8).map((x, i) => (
-              <Card key={i} width={270} onPress={() => openLink(x.url)} label={`${x.name}: ${x.text}`}>
+              <Card key={i} width={270} onPress={() => p.open(postItem(x, day))} label={`${x.name}: ${x.text}`} footer={save(postItem(x, day))}>
                 <T size={14} color={c.muted} lines={1}><T w="semi" size={14}>{x.name}</T> {[x.handle, x.date].filter(Boolean).join(', ')}</T>
                 <T size={15} lh={1.45} lines={6} style={{ marginTop: 6 }}>{x.text}</T>
               </Card>
@@ -179,7 +192,7 @@ export default function Today(p: Props) {
             {KINDS.filter(([k]) => k === 'all' || cnt[k]).map(([k, l]) => <Chip key={k} label={l} count={cnt[k] || 0} on={tf === k} onPress={() => setTipF(k)} />)}
           </ScrollView>
         )}
-        {tips.length ? <Rail>{tips.filter(t => tf === 'all' || t.kind === tf).map(t => <TipCard key={t.k} t={t} tried={!!p.tried[t.k]} onTried={on => p.setTried(t.k, on)} />)}</Rail>
+        {tips.length ? <Rail>{tips.filter(t => tf === 'all' || t.kind === tf).map(t => <TipCard key={t.k} t={t} tried={!!p.tried[t.k]} onTried={on => p.setTried(t.k, on)} onOpen={() => p.open(tipItem(t.k, t, day))} save={save(tipItem(t.k, t, day))} />)}</Rail>
           : <View style={{ paddingHorizontal: PAD }}><Empty>New tips arrive with the morning refresh.</Empty></View>}
       </Section>
 
@@ -188,7 +201,7 @@ export default function Today(p: Props) {
           {events.length ? (
             <Rail>
               {events.slice(0, 10).map((e, i) => (
-                <Card key={i} width={230} onPress={() => openLink(e.url)} label={e.title}>
+                <Card key={i} width={230} onPress={() => p.open(webinarItem(e, day))} label={e.title} footer={save(webinarItem(e, day))}>
                   <T w="semi" size={14}>{rel(e.start)}</T>
                   <T w="semi" size={16} lh={1.3} lines={3} style={{ marginTop: space.s1 }}>{e.title}</T>
                   <T size={13} color={c.muted} lines={1}>{e.who}</T>
@@ -203,7 +216,7 @@ export default function Today(p: Props) {
         <Section title="Worth reading" sub="Longer pieces from today's sources" flush>
           <Rail>
             {(d.reads || []).slice(0, 6).map((r, i) => (
-              <Card key={i} width={260} onPress={() => openLink(r.url)} label={r.title}>
+              <Card key={i} width={260} onPress={() => p.open(readItem(r, day))} label={r.title} footer={save(readItem(r, day))}>
                 <T size={13} color={c.muted}>{r.source}</T>
                 <T w="semi" size={16} lh={1.3} lines={3} style={{ marginTop: 2 }}>{r.title}</T>
                 {r.summary ? <T size={14} color={c.body} lines={3} style={{ marginTop: space.s1 }}>{r.summary}</T> : null}
@@ -224,11 +237,11 @@ export default function Today(p: Props) {
       {(d.openModels || []).length > 0 && (
         <Section title="Open models" sub="Free to download and run yourself">
           {(d.openModels || []).map((m, i) => (
-            <Row key={i} url={m.url} first={i === 0} label={`${m.name} by ${m.org}`}>
+            <ItemRow key={i} first={i === 0} onPress={() => p.open(modelItem(m, day))} label={`${m.name} by ${m.org}`} save={save(modelItem(m, day))}>
               <T w="semi" size={16}>{m.name} <T size={14} color={c.muted}>{[m.org, m.country].filter(Boolean).join(', ')}</T></T>
               {m.why ? <T size={14} color={c.body} lines={3}>{m.why}</T> : null}
               <T size={13} color={c.muted}>{[m.size, m.license].filter(Boolean).join(', ')}</T>
-            </Row>
+            </ItemRow>
           ))}
         </Section>
       )}
@@ -236,15 +249,15 @@ export default function Today(p: Props) {
       {(d.papers || []).length + (d.hn || []).length + (d.launches || []).length > 0 && (
         <Section title="Also worth a look" sub="Papers, Hacker News and new launches">
           {[
-            ...(d.launches || []).slice(0, 5).map(l => ({ t: l.name, s: l.desc, u: l.url, k: 'Launch' })),
-            ...(d.papers || []).slice(0, 3).map(x => ({ t: x.title, s: x.summary, u: x.url, k: 'Paper' })),
-            ...(d.hn || []).slice(0, 5).map(h => ({ t: h.title, s: `${fmtNum(h.points)} points, ${h.comments} comments`, u: h.url, k: 'Hacker News' })),
+            ...(d.launches || []).slice(0, 5).map(l => ({ s: l.desc, item: launchItem(l, day), k: 'Launch' })),
+            ...(d.papers || []).slice(0, 3).map(x => ({ s: x.summary, item: paperItem(x, day), k: 'Paper' })),
+            ...(d.hn || []).slice(0, 5).map(h => ({ s: `${fmtNum(h.points)} points, ${h.comments} comments`, item: hnItem(h, day), k: 'Hacker News' })),
           ].map((r, i) => (
-            <Row key={i} url={r.u} first={i === 0} label={r.t}>
+            <ItemRow key={i} first={i === 0} onPress={() => p.open(r.item)} label={r.item.title} save={save(r.item)}>
               <T size={13} color={c.muted}>{r.k}</T>
-              <T w="semi" size={15} lh={1.35} lines={2}>{r.t}</T>
+              <T w="semi" size={15} lh={1.35} lines={2}>{r.item.title}</T>
               {r.s ? <T size={14} color={c.body} lines={2}>{r.s}</T> : null}
-            </Row>
+            </ItemRow>
           ))}
         </Section>
       )}
@@ -253,7 +266,7 @@ export default function Today(p: Props) {
         <Section title="Words to know" sub="In plain English" flush>
           <Rail>
             {words.map(w => (
-              <Card key={w.k} width={260}>
+              <Card key={w.k} width={260} footer={save(wordItem(w.k, w, day))}>
                 <T size={13} color={c.muted}>{w.cat}</T>
                 <T w="semi" size={17}>{w.term}</T>
                 <T size={14} color={c.body} style={{ marginTop: space.s1 }}>{w.simple}</T>
@@ -268,9 +281,19 @@ export default function Today(p: Props) {
 
       <View style={{ paddingHorizontal: PAD, paddingTop: space.s5 }}>
         <T size={13} color={c.muted}>
-          {d.updatedAt ? `Updated ${new Date(d.updatedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. ` : ''}Refreshes every morning around 6:40 AM ET and keeps the last 14 days.
+          {d.updatedAt ? `Updated ${new Date(d.updatedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. ` : ''}Refreshes every morning around 6:40 AM ET. Older briefings are in Library, under Past days.
         </T>
       </View>
     </ScrollView>
+  );
+}
+
+function ItemRow({ first, onPress, label, save, children }: { first: boolean; onPress: () => void; label: string; save: ReactNode; children: ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: first ? 0 : 1, borderTopColor: c.line }}>
+      <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={label} style={({ pressed }) => ({ flex: 1, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>{children}</Pressable>
+      {save}
+    </View>
   );
 }

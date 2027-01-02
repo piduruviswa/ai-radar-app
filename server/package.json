@@ -1,0 +1,28 @@
+{
+  "name": "ai-radar-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/migrate.ts && node src/index.ts",
+    "dev": "node --env-file=.env --watch src/index.ts",
+    "db:migrate": "node --env-file=.env src/migrate.ts",
+    "db:backfill": "node --env-file=.env src/backfill.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 test/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "hono": "^5.0.5",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "typescript": "~6.0.3"
+  }
+}
